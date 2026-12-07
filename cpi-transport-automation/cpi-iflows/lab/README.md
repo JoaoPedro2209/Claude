@@ -22,7 +22,7 @@ pip install pyjwt cryptography      # só na primeira vez
 Saída esperada no fim:
 
 ```text
-Cenários: 35 | combinações de comportamento do tenant: 64 | conferências: 17728
+Cenários: 45 | combinações de comportamento do tenant: 64 | conferências: 22656
 Combinações em que TODOS os cenários passaram: 64 de 64
 ```
 
