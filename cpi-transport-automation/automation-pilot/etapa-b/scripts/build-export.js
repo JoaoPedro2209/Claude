@@ -1,0 +1,55 @@
+/*
+ * build-export.js — valida o chamado, acha o pacote e o iFlow na resposta de
+ * GET /v1/contentResources do Content Agent, confere a versão em DEV e monta o corpo do
+ * POST /v1/contentResources/export (só o iFlow do chamado, descrição com o nº do chamado).
+ * Roda no comando scripts-sapcp:ExecuteNodeJsScript:1 do Automation Pilot.
+ *
+ * environment: RESOURCES (corpo da resposta), TICKET, PACKAGE_ID, ARTIFACT_ID, VERSION,
+ *              SOURCE_NODE, TRANSPORT_USER (opcional), CHECK_VERSION ("true"/"false")
+ * Saída (última linha, JSON): {"ok":true,"body":"<corpo do export>","devVersion":"..."}
+ *                           ou {"ok":false,"message":"..."}  — sempre com código 0;
+ * quem decide se falha é a validação do executor no catálogo.
+ */
+"use strict";
+const e = process.env;
+const done = (o) => { console.log(JSON.stringify(o)); process.exit(0); };
+const fail = (m) => done({ ok: false, message: m });
+
+const ID = /^[A-Za-z0-9_.\-]{1,120}$/;
+if (!ID.test(e.ARTIFACT_ID || "")) fail("Campos inválidos: ID do iFlow '" + (e.ARTIFACT_ID || "") + "'");
+if (!ID.test(e.PACKAGE_ID || "")) fail("Campos inválidos: ID do pacote '" + (e.PACKAGE_ID || "") + "'");
+if (!/^(\d+(\.\d+){1,3}|active)$/.test(e.VERSION || "")) fail("Campos inválidos: Versão '" + (e.VERSION || "") + "'");
+if (!/^[A-Z]{2,6}\d{5,12}$/.test(e.TICKET || "")) fail("Campos inválidos: número do chamado '" + (e.TICKET || "") + "'");
+if (!e.SOURCE_NODE) fail("[TRP-CONFIG] sourceNode vazio no input do catálogo");
+
+let list = [];
+try {
+  const b = JSON.parse(e.RESOURCES || "{}");
+  list = Array.isArray(b) ? b : (b.contentResources || b.value || b.results || []);
+} catch (err) { fail("Resposta do Content Agent não é JSON: " + String(e.RESOURCES || "").substring(0, 150)); }
+
+const res = list.find((r) => String(r.type || "").toLowerCase() === "cloudintegration" &&
+  (!r.subType || String(r.subType).toLowerCase() === "integrationpackage") && String(r.id) === e.PACKAGE_ID);
+if (!res) fail("O pacote " + e.PACKAGE_ID + " não aparece no Content Agent de DEV (GET /v1/contentResources). Confira o ID técnico do pacote e se o tipo Cloud Integration está ativo no Content Agent.");
+const comp = (res.components || []).find((c) => String(c.id) === e.ARTIFACT_ID);
+if (!comp) fail("O iFlow " + e.ARTIFACT_ID + " não aparece dentro do pacote " + e.PACKAGE_ID + " no Content Agent de DEV.");
+const exportable = comp.exportable ?? comp.isExportable;
+if (exportable !== undefined && String(exportable).toLowerCase() === "false") fail("O Content Agent marca o iFlow " + e.ARTIFACT_ID + " como não exportável.");
+const devVersion = (String(comp.version || "").match(/^(\d+(?:\.\d+)*)/) || [, ""])[1];
+if ((e.CHECK_VERSION || "true") !== "false" && e.VERSION !== "active" && devVersion && devVersion !== e.VERSION) {
+  fail("O iFlow " + e.ARTIFACT_ID + " está na versão " + comp.version + " em DEV, mas o chamado pede " + e.VERSION +
+       ". Salve a versão " + e.VERSION + " em DEV (Save as version) ou abra o chamado com a versão certa.");
+}
+const body = {
+  exportMode: "TransportManagementService",
+  requestor: "Transporte automatico CPI (Automation Pilot)",
+  sourceNode: e.SOURCE_NODE,
+  description: (e.TICKET + " - " + e.ARTIFACT_ID + " " + e.VERSION).substring(0, 250),
+  contentResources: [{
+    resourceID: res.resourceID, name: res.name || res.id, type: res.type, subType: res.subType || "IntegrationPackage",
+    id: res.id, version: res.version,
+    components: [{ id: comp.id, name: comp.name || comp.id, type: comp.type || "iflow", version: comp.version || e.VERSION, isExportable: true }],
+  }],
+};
+if (e.TRANSPORT_USER) body.transportUser = e.TRANSPORT_USER;
+done({ ok: true, body: JSON.stringify(body), devVersion });

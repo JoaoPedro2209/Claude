@@ -1,0 +1,1824 @@
+{
+  "id": "cpitrnb-<<<TENANT_ID>>>",
+  "technicalName": "cpitrnb",
+  "name": "CPI Transporte Etapa B",
+  "description": "Etapa B do transporte de iFlows DEV -> QAS disparada pelo ServiceNow: Content Agent, cTMS, deploy e retorno ao chamado.",
+  "owner": "<<<TENANT_ID>>>",
+  "inputs": [
+    {
+      "id": "cpitrnb-<<<TENANT_ID>>>:ApCas:1",
+      "name": "ApCas",
+      "description": "Content Agent de DEV: service key da instância plano application, role Export",
+      "catalog": "cpitrnb-<<<TENANT_ID>>>",
+      "owner": null,
+      "version": 1,
+      "keys": {
+        "url": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Campo url da service key (sem / no fim)"
+        },
+        "tokenUrl": {
+          "type": "string",
+          "sensitive": false,
+          "description": "<uaa.url>/oauth/token"
+        },
+        "clientId": {
+          "type": "string",
+          "sensitive": false,
+          "description": "uaa.clientid"
+        },
+        "clientSecret": {
+          "type": "string",
+          "sensitive": true,
+          "description": "uaa.clientsecret"
+        },
+        "sourceNode": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Nome do nó de origem no cTMS (ex.: DEV)"
+        },
+        "transportUser": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Usuário que aparece como autor da request no cTMS (opcional)"
+        }
+      },
+      "values": {
+        "url": "https://<subdominio-dev>.<host-content-agent>",
+        "tokenUrl": "",
+        "clientId": "",
+        "clientSecret": "",
+        "sourceNode": "DEV",
+        "transportUser": ""
+      },
+      "tags": {}
+    },
+    {
+      "id": "cpitrnb-<<<TENANT_ID>>>:ApTms:1",
+      "name": "ApTms",
+      "description": "Cloud Transport Management: service key do plano standard",
+      "catalog": "cpitrnb-<<<TENANT_ID>>>",
+      "owner": null,
+      "version": 1,
+      "keys": {
+        "uri": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Campo uri da service key"
+        },
+        "tokenUrl": {
+          "type": "string",
+          "sensitive": false,
+          "description": "<uaa.url>/oauth/token"
+        },
+        "clientId": {
+          "type": "string",
+          "sensitive": false,
+          "description": "uaa.clientid"
+        },
+        "clientSecret": {
+          "type": "string",
+          "sensitive": true,
+          "description": "uaa.clientsecret"
+        },
+        "qasNodeId": {
+          "type": "string",
+          "sensitive": false,
+          "description": "ID numérico do nó de QAS"
+        },
+        "namedUser": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Usuário registrado como autor do import"
+        }
+      },
+      "values": {
+        "uri": "https://<subdominio-tms>.ts.cfapps.br10.hana.ondemand.com",
+        "tokenUrl": "",
+        "clientId": "",
+        "clientSecret": "",
+        "qasNodeId": "",
+        "namedUser": "automation-pilot"
+      },
+      "tags": {}
+    },
+    {
+      "id": "cpitrnb-<<<TENANT_ID>>>:ApCpiQas:1",
+      "name": "ApCpiQas",
+      "description": "Process Integration Runtime plano api do QAS (WorkspaceArtifactsDeploy, MonitoringDataRead)",
+      "catalog": "cpitrnb-<<<TENANT_ID>>>",
+      "owner": null,
+      "version": 1,
+      "keys": {
+        "apiUrl": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Campo url da service key"
+        },
+        "tokenUrl": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Campo tokenurl"
+        },
+        "clientId": {
+          "type": "string",
+          "sensitive": false,
+          "description": "clientid"
+        },
+        "clientSecret": {
+          "type": "string",
+          "sensitive": true,
+          "description": "clientsecret"
+        }
+      },
+      "values": {
+        "apiUrl": "https://<tenant-qas>.it-cpi<nnn>.cfapps.br10.hana.ondemand.com",
+        "tokenUrl": "",
+        "clientId": "",
+        "clientSecret": ""
+      },
+      "tags": {}
+    },
+    {
+      "id": "cpitrnb-<<<TENANT_ID>>>:ApSnow:1",
+      "name": "ApSnow",
+      "description": "ServiceNow: cliente OAuth com JWT assinado por certificado",
+      "catalog": "cpitrnb-<<<TENANT_ID>>>",
+      "owner": null,
+      "version": 1,
+      "keys": {
+        "url": {
+          "type": "string",
+          "sensitive": false,
+          "description": "https://<instancia>.service-now.com"
+        },
+        "table": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Tabela do chamado"
+        },
+        "clientId": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Client ID do OAuth API endpoint for external clients"
+        },
+        "clientSecret": {
+          "type": "string",
+          "sensitive": true,
+          "description": "Client secret"
+        },
+        "jwtKid": {
+          "type": "string",
+          "sensitive": false,
+          "description": "kid cadastrado no JWT Verifier Map"
+        },
+        "jwtSub": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Usuário de integração (valor do User Field)"
+        },
+        "privateKeyB64": {
+          "type": "string",
+          "sensitive": true,
+          "description": "Chave privada PEM codificada em base64, numa linha só"
+        }
+      },
+      "values": {
+        "url": "https://<instancia>.service-now.com",
+        "table": "sc_req_item",
+        "clientId": "",
+        "clientSecret": "",
+        "jwtKid": "",
+        "jwtSub": "svc_cpi_transport",
+        "privateKeyB64": ""
+      },
+      "tags": {}
+    }
+  ],
+  "commands": [
+    {
+      "id": "cpitrnb-<<<TENANT_ID>>>:SnowUpdate:1",
+      "name": "SnowUpdate",
+      "catalog": "cpitrnb-<<<TENANT_ID>>>",
+      "version": 1,
+      "description": "Grava estado, nota e campos u_cpi_* num chamado do ServiceNow (token por JWT RS256) e confere a gravação.",
+      "inputKeys": {
+        "sysId": {
+          "type": "string",
+          "sensitive": false,
+          "required": true,
+          "description": "sys_id do chamado"
+        },
+        "status": {
+          "type": "string",
+          "sensitive": false,
+          "required": false,
+          "description": "Novo estado (vazio = só nota)",
+          "defaultValue": ""
+        },
+        "note": {
+          "type": "string",
+          "sensitive": false,
+          "required": false,
+          "description": "Texto da work note",
+          "defaultValue": ""
+        },
+        "fields": {
+          "type": "string",
+          "sensitive": false,
+          "required": false,
+          "description": "Campos extras em JSON",
+          "defaultValue": "{}"
+        }
+      },
+      "outputKeys": {
+        "ok": {
+          "type": "string",
+          "sensitive": false,
+          "description": "true quando gravou"
+        }
+      },
+      "configuration": {
+        "values": [
+          {
+            "alias": "snow",
+            "valueFrom": {
+              "inputReference": "cpitrnb-<<<TENANT_ID>>>:ApSnow:1",
+              "inputKey": null
+            }
+          }
+        ],
+        "output": {
+          "ok": "$(.Write.output.result | last | toObject | .ok | tostring)"
+        },
+        "executors": [
+          {
+            "execute": "scripts-sapcp:ExecuteNodeJsScript:1",
+            "alias": "Write",
+            "input": {
+              "script": "/*\n * snow-update.js — grava o andamento no chamado do ServiceNow.\n * Roda no comando scripts-sapcp:ExecuteNodeJsScript:1 do Automation Pilot (Node 18+, sem pacotes).\n *\n * 1. Monta e assina um JWT RS256 (chave privada vinda do stdin, que é sensível no Automation Pilot).\n * 2. Troca o JWT por um access token no /oauth_token.do (grant jwt-bearer).\n * 3. Faz o PATCH no chamado e CONFERE a resposta: o ServiceNow responde 200 mesmo quando ignora\n *    um campo (coluna inexistente ou sem permissão de escrita).\n *\n * Entrada\n *   stdin (sensível): linha 1 = client secret; linha 2 = chave privada PEM em base64 (uma linha só)\n *   environment: SNOW_URL, SNOW_TABLE, SNOW_CLIENT_ID, SNOW_JWT_KID, SNOW_JWT_SUB,\n *                SYS_ID, STATUS (opcional), FIELDS (JSON, opcional), NOTE (opcional)\n * Saída (última linha do stdout, JSON): {\"ok\":true} ou {\"ok\":false,\"transient\":bool,\"message\":\"...\"}\n * Código de saída: 0 = gravou; 75 = erro passageiro (o catálogo tenta de novo); 1 = erro definitivo.\n */\n\"use strict\";\nconst crypto = require(\"crypto\");\n\nfunction out(obj, code) {\n  console.log(JSON.stringify(obj));\n  process.exit(code);\n}\nfunction b64url(buf) {\n  return Buffer.from(buf).toString(\"base64\").replace(/=+$/, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");\n}\nfunction readStdin() {\n  return new Promise((resolve) => {\n    let data = \"\";\n    process.stdin.setEncoding(\"utf8\");\n    process.stdin.on(\"data\", (c) => (data += c));\n    process.stdin.on(\"end\", () => resolve(data));\n    if (process.stdin.isTTY) resolve(\"\");\n  });\n}\nfunction utcNow() {\n  return new Date().toISOString().replace(\"T\", \" \").substring(0, 19);\n}\nconst TRANSIENT = [408, 425, 429, 500, 502, 503, 504];\n\nasync function call(url, opts) {\n  try {\n    const r = await fetch(url, Object.assign({ signal: AbortSignal.timeout(60000) }, opts));\n    return { status: r.status, text: await r.text() };\n  } catch (e) {\n    return { status: -1, text: String(e && e.message ? e.message : e) };\n  }\n}\n\n(async () => {\n  const env = process.env;\n  const [secret, keyB64] = (await readStdin()).split(\"\\n\").map((s) => s.trim());\n  for (const k of [\"SNOW_URL\", \"SNOW_TABLE\", \"SNOW_CLIENT_ID\", \"SNOW_JWT_KID\", \"SNOW_JWT_SUB\", \"SYS_ID\"]) {\n    if (!env[k]) out({ ok: false, transient: false, message: \"[TRP-CONFIG] variável \" + k + \" vazia\" }, 1);\n  }\n  if (!secret || !keyB64) out({ ok: false, transient: false, message: \"[TRP-CONFIG] client secret ou chave privada não chegaram no stdin\" }, 1);\n\n  // 1. JWT\n  let jwt;\n  try {\n    const now = Math.floor(Date.now() / 1000);\n    const header = { alg: \"RS256\", typ: \"JWT\", kid: env.SNOW_JWT_KID };\n    const claims = { iss: env.SNOW_CLIENT_ID, aud: env.SNOW_CLIENT_ID, sub: env.SNOW_JWT_SUB,\n                     iat: now, nbf: now - 30, exp: now + 300, jti: crypto.randomUUID() };\n    const signingInput = b64url(JSON.stringify(header)) + \".\" + b64url(JSON.stringify(claims));\n    const pem = Buffer.from(keyB64, \"base64\").toString(\"utf8\");\n    const sig = crypto.createSign(\"RSA-SHA256\").update(signingInput).sign(pem);\n    jwt = signingInput + \".\" + b64url(sig);\n  } catch (e) {\n    out({ ok: false, transient: false, message: \"Não consegui assinar o JWT (chave privada inválida?): \" + e.message }, 1);\n  }\n\n  // 2. token\n  const base = env.SNOW_URL.replace(/\\/+$/, \"\");\n  const form = new URLSearchParams({ grant_type: \"urn:ietf:params:oauth:grant-type:jwt-bearer\",\n                                     client_id: env.SNOW_CLIENT_ID, client_secret: secret, assertion: jwt });\n  const t = await call(base + \"/oauth_token.do\", { method: \"POST\", body: form.toString(),\n    headers: { \"Content-Type\": \"application/x-www-form-urlencoded\", Accept: \"application/json\" } });\n  let token = null;\n  try { token = JSON.parse(t.text).access_token; } catch (e) { /* tratado abaixo */ }\n  if (t.status !== 200 || !token) {\n    const transient = t.status === -1 || TRANSIENT.includes(t.status);\n    out({ ok: false, transient, message: \"Token do ServiceNow recusado: HTTP \" + t.status + \" \" + t.text.substring(0, 200) }, transient ? 75 : 1);\n  }\n\n  // 3. PATCH\n  let fields = {};\n  try { fields = env.FIELDS ? JSON.parse(env.FIELDS) : {}; } catch (e) {\n    out({ ok: false, transient: false, message: \"FIELDS não é JSON: \" + e.message }, 1);\n  }\n  if (env.STATUS) {\n    fields.u_cpi_transport_status = env.STATUS;\n    fields.u_cpi_stage_since = utcNow();\n    fields.u_cpi_retries = \"0\";\n  }\n  if (env.NOTE) {\n    fields.u_cpi_message = env.NOTE.substring(0, 1000);\n    fields.work_notes = \"[Transporte CPI] \" + env.NOTE;\n  }\n  const url = base + \"/api/now/table/\" + env.SNOW_TABLE + \"/\" + env.SYS_ID +\n              \"?sysparm_display_value=false&sysparm_exclude_reference_link=true\";\n  const p = await call(url, { method: \"PATCH\", body: JSON.stringify(fields),\n    headers: { Authorization: \"Bearer \" + token, \"Content-Type\": \"application/json\", Accept: \"application/json\" } });\n  if (p.status !== 200) {\n    const transient = p.status === -1 || TRANSIENT.includes(p.status);\n    out({ ok: false, transient, message: \"Gravação no chamado falhou: HTTP \" + p.status + \" \" + p.text.substring(0, 200) }, transient ? 75 : 1);\n  }\n  let result = {};\n  try { result = JSON.parse(p.text).result || {}; } catch (e) { /* sem conferência */ }\n  const notSaved = [];\n  for (const [f, v] of Object.entries(fields)) {\n    if (f === \"work_notes\" || !String(v).trim()) continue;\n    const got = String(result[f] && result[f].value !== undefined ? result[f].value : (result[f] ?? \"\")).trim();\n    const ok = f === \"u_cpi_transport_status\" ? got === String(v) : got !== \"\";\n    if (!ok) notSaved.push(f);\n  }\n  if (notSaved.length) {\n    out({ ok: false, transient: false, message: \"[TRP-GRAVACAO] O ServiceNow respondeu 200 mas não gravou: \" + notSaved.join(\", \") }, 1);\n  }\n  out({ ok: true }, 0);\n})();\n",
+              "environment": {
+                "SNOW_URL": "$(.snow.url)",
+                "SNOW_TABLE": "$(.snow.table)",
+                "SNOW_CLIENT_ID": "$(.snow.clientId)",
+                "SNOW_JWT_KID": "$(.snow.jwtKid)",
+                "SNOW_JWT_SUB": "$(.snow.jwtSub)",
+                "SYS_ID": "$(.execution.input.sysId)",
+                "STATUS": "$(.execution.input.status)",
+                "NOTE": "$(.execution.input.note)",
+                "FIELDS": "$(.execution.input.fields)"
+              },
+              "stdin": "$(.snow.clientSecret)\n$(.snow.privateKeyB64)",
+              "successExitCodes": [
+                "0",
+                "1",
+                "75"
+              ],
+              "timeout": 90
+            },
+            "description": null,
+            "progressMessage": "Gravando no ServiceNow",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.Write.output.exitCode)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "0"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": {
+              "maxCount": 3,
+              "delay": "30s",
+              "logic": "INCREMENTAL",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.Write.output.exitCode)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "75"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "$(.Write.output.result | last | toObject | .message)",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.Write.output.exitCode)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "0"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          }
+        ],
+        "listeners": []
+      },
+      "tags": {
+        "scenario": "cpi-etapa-b"
+      }
+    },
+    {
+      "id": "cpitrnb-<<<TENANT_ID>>>:TransportTicket:1",
+      "name": "TransportTicket",
+      "catalog": "cpitrnb-<<<TENANT_ID>>>",
+      "version": 1,
+      "description": "Etapa B por chamado: export pelo Content Agent, import por ID no cTMS, deploy em QAS e retorno ao ServiceNow. Disparado pelo ServiceNow.",
+      "inputKeys": {
+        "ticketSysId": {
+          "type": "string",
+          "sensitive": false,
+          "required": true,
+          "description": "sys_id do chamado"
+        },
+        "ticketNumber": {
+          "type": "string",
+          "sensitive": false,
+          "required": true,
+          "description": "Número do chamado (RITM...)"
+        },
+        "artifactId": {
+          "type": "string",
+          "sensitive": false,
+          "required": true,
+          "description": "ID técnico do iFlow"
+        },
+        "version": {
+          "type": "string",
+          "sensitive": false,
+          "required": true,
+          "description": "Versão salva em DEV, ou active"
+        },
+        "packageId": {
+          "type": "string",
+          "sensitive": false,
+          "required": true,
+          "description": "ID técnico do pacote"
+        },
+        "checkVersion": {
+          "type": "string",
+          "sensitive": false,
+          "required": false,
+          "description": "Conferir a versão em DEV antes de exportar",
+          "defaultValue": "true",
+          "allowedValues": [
+            "true",
+            "false"
+          ]
+        },
+        "resumeFrom": {
+          "type": "string",
+          "sensitive": false,
+          "required": false,
+          "description": "Para o operador: retomar a partir de um ponto",
+          "defaultValue": "EXPORT",
+          "allowedValues": [
+            "EXPORT",
+            "IMPORT",
+            "DEPLOY"
+          ]
+        },
+        "trId": {
+          "type": "string",
+          "sensitive": false,
+          "required": false,
+          "description": "Para o operador: ID da request já exportada (resumeFrom = IMPORT)",
+          "defaultValue": ""
+        }
+      },
+      "outputKeys": {
+        "trId": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Request importada"
+        },
+        "runtimeStatus": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Status em QAS"
+        }
+      },
+      "configuration": {
+        "values": [
+          {
+            "alias": "cas",
+            "valueFrom": {
+              "inputReference": "cpitrnb-<<<TENANT_ID>>>:ApCas:1",
+              "inputKey": null
+            }
+          },
+          {
+            "alias": "tms",
+            "valueFrom": {
+              "inputReference": "cpitrnb-<<<TENANT_ID>>>:ApTms:1",
+              "inputKey": null
+            }
+          },
+          {
+            "alias": "qas",
+            "valueFrom": {
+              "inputReference": "cpitrnb-<<<TENANT_ID>>>:ApCpiQas:1",
+              "inputKey": null
+            }
+          },
+          {
+            "alias": "snow",
+            "valueFrom": {
+              "inputReference": "cpitrnb-<<<TENANT_ID>>>:ApSnow:1",
+              "inputKey": null
+            }
+          }
+        ],
+        "output": {
+          "trId": "$(((.GetTr.output.body // \"{}\" | toObject | .transportRequestID) // .execution.input.trId) | tostring)",
+          "runtimeStatus": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Status // \"\")"
+        },
+        "executors": [
+          {
+            "execute": "cpitrnb-<<<TENANT_ID>>>:SnowUpdate:1",
+            "alias": "MarkStart",
+            "input": {
+              "sysId": "$(.execution.input.ticketSysId)",
+              "status": "EXPORTING",
+              "note": "Automation Pilot começou a execução $(.execution.metadata.executionId) (início em $(.execution.input.resumeFrom)).",
+              "fields": "{}"
+            },
+            "description": null,
+            "progressMessage": "Atualizando o chamado: EXPORTING",
+            "initialDelay": null,
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.resumeFrom)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "EXPORT"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "GetResources",
+            "input": {
+              "url": "$(.cas.url)/v1/contentResources",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.cas.clientId)",
+              "clientSecret": "$(.cas.clientSecret)",
+              "tokenUrl": "$(.cas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Lendo pacotes do Content Agent de DEV",
+            "initialDelay": null,
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.resumeFrom)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "EXPORT"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.GetResources.output.status)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "200"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": {
+              "maxCount": 3,
+              "delay": "30s",
+              "logic": "FIXED",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.GetResources.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "408",
+                          "425",
+                          "429",
+                          "500",
+                          "502",
+                          "503",
+                          "504",
+                          "-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "Content Agent recusou a leitura dos pacotes (HTTP $(.GetResources.output.status)): $(.GetResources.output.body // \"\" | tostring | .[0:300])",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.GetResources.output.status)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "200"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "scripts-sapcp:ExecuteNodeJsScript:1",
+            "alias": "BuildExport",
+            "input": {
+              "script": "/*\n * build-export.js — valida o chamado, acha o pacote e o iFlow na resposta de\n * GET /v1/contentResources do Content Agent, confere a versão em DEV e monta o corpo do\n * POST /v1/contentResources/export (só o iFlow do chamado, descrição com o nº do chamado).\n * Roda no comando scripts-sapcp:ExecuteNodeJsScript:1 do Automation Pilot.\n *\n * environment: RESOURCES (corpo da resposta), TICKET, PACKAGE_ID, ARTIFACT_ID, VERSION,\n *              SOURCE_NODE, TRANSPORT_USER (opcional), CHECK_VERSION (\"true\"/\"false\")\n * Saída (última linha, JSON): {\"ok\":true,\"body\":\"<corpo do export>\",\"devVersion\":\"...\"}\n *                           ou {\"ok\":false,\"message\":\"...\"}  — sempre com código 0;\n * quem decide se falha é a validação do executor no catálogo.\n */\n\"use strict\";\nconst e = process.env;\nconst done = (o) => { console.log(JSON.stringify(o)); process.exit(0); };\nconst fail = (m) => done({ ok: false, message: m });\n\nconst ID = /^[A-Za-z0-9_.\\-]{1,120}$/;\nif (!ID.test(e.ARTIFACT_ID || \"\")) fail(\"Campos inválidos: ID do iFlow '\" + (e.ARTIFACT_ID || \"\") + \"'\");\nif (!ID.test(e.PACKAGE_ID || \"\")) fail(\"Campos inválidos: ID do pacote '\" + (e.PACKAGE_ID || \"\") + \"'\");\nif (!/^(\\d+(\\.\\d+){1,3}|active)$/.test(e.VERSION || \"\")) fail(\"Campos inválidos: Versão '\" + (e.VERSION || \"\") + \"'\");\nif (!/^[A-Z]{2,6}\\d{5,12}$/.test(e.TICKET || \"\")) fail(\"Campos inválidos: número do chamado '\" + (e.TICKET || \"\") + \"'\");\nif (!e.SOURCE_NODE) fail(\"[TRP-CONFIG] sourceNode vazio no input do catálogo\");\n\nlet list = [];\ntry {\n  const b = JSON.parse(e.RESOURCES || \"{}\");\n  list = Array.isArray(b) ? b : (b.contentResources || b.value || b.results || []);\n} catch (err) { fail(\"Resposta do Content Agent não é JSON: \" + String(e.RESOURCES || \"\").substring(0, 150)); }\n\nconst res = list.find((r) => String(r.type || \"\").toLowerCase() === \"cloudintegration\" &&\n  (!r.subType || String(r.subType).toLowerCase() === \"integrationpackage\") && String(r.id) === e.PACKAGE_ID);\nif (!res) fail(\"O pacote \" + e.PACKAGE_ID + \" não aparece no Content Agent de DEV (GET /v1/contentResources). Confira o ID técnico do pacote e se o tipo Cloud Integration está ativo no Content Agent.\");\nconst comp = (res.components || []).find((c) => String(c.id) === e.ARTIFACT_ID);\nif (!comp) fail(\"O iFlow \" + e.ARTIFACT_ID + \" não aparece dentro do pacote \" + e.PACKAGE_ID + \" no Content Agent de DEV.\");\nconst exportable = comp.exportable ?? comp.isExportable;\nif (exportable !== undefined && String(exportable).toLowerCase() === \"false\") fail(\"O Content Agent marca o iFlow \" + e.ARTIFACT_ID + \" como não exportável.\");\nconst devVersion = (String(comp.version || \"\").match(/^(\\d+(?:\\.\\d+)*)/) || [, \"\"])[1];\nif ((e.CHECK_VERSION || \"true\") !== \"false\" && e.VERSION !== \"active\" && devVersion && devVersion !== e.VERSION) {\n  fail(\"O iFlow \" + e.ARTIFACT_ID + \" está na versão \" + comp.version + \" em DEV, mas o chamado pede \" + e.VERSION +\n       \". Salve a versão \" + e.VERSION + \" em DEV (Save as version) ou abra o chamado com a versão certa.\");\n}\nconst body = {\n  exportMode: \"TransportManagementService\",\n  requestor: \"Transporte automatico CPI (Automation Pilot)\",\n  sourceNode: e.SOURCE_NODE,\n  description: (e.TICKET + \" - \" + e.ARTIFACT_ID + \" \" + e.VERSION).substring(0, 250),\n  contentResources: [{\n    resourceID: res.resourceID, name: res.name || res.id, type: res.type, subType: res.subType || \"IntegrationPackage\",\n    id: res.id, version: res.version,\n    components: [{ id: comp.id, name: comp.name || comp.id, type: comp.type || \"iflow\", version: comp.version || e.VERSION, isExportable: true }],\n  }],\n};\nif (e.TRANSPORT_USER) body.transportUser = e.TRANSPORT_USER;\ndone({ ok: true, body: JSON.stringify(body), devVersion });\n",
+              "environment": {
+                "RESOURCES": "$(.GetResources.output.body)",
+                "TICKET": "$(.execution.input.ticketNumber)",
+                "PACKAGE_ID": "$(.execution.input.packageId)",
+                "ARTIFACT_ID": "$(.execution.input.artifactId)",
+                "VERSION": "$(.execution.input.version)",
+                "SOURCE_NODE": "$(.cas.sourceNode)",
+                "TRANSPORT_USER": "$(.cas.transportUser)",
+                "CHECK_VERSION": "$(.execution.input.checkVersion)"
+              },
+              "timeout": 30
+            },
+            "description": null,
+            "progressMessage": "Conferindo pacote, iFlow e versão em DEV",
+            "initialDelay": null,
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.resumeFrom)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "EXPORT"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.BuildExport.output.result | last | toObject | .ok)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "true"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "$(.BuildExport.output.result | last | toObject | .message)",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.BuildExport.output.result | last | toObject | .ok)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "true"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "Export",
+            "input": {
+              "url": "$(.cas.url)/v1/contentResources/export",
+              "method": "POST",
+              "headers": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\"}",
+              "clientId": "$(.cas.clientId)",
+              "clientSecret": "$(.cas.clientSecret)",
+              "tokenUrl": "$(.cas.tokenUrl)",
+              "timeout": "60",
+              "body": "$(.BuildExport.output.result | last | toObject | .body)"
+            },
+            "description": null,
+            "progressMessage": "Exportando o iFlow para o cTMS",
+            "initialDelay": null,
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.resumeFrom)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "EXPORT"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.Export.output.status)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "200",
+                        "201",
+                        "202"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": {
+              "maxCount": 3,
+              "delay": "30s",
+              "logic": "FIXED",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.Export.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "408",
+                          "425",
+                          "429",
+                          "500",
+                          "502",
+                          "503",
+                          "504",
+                          "-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "Content Agent recusou o export (HTTP $(.Export.output.status)): $(.Export.output.body // \"\" | tostring | .[0:300])",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.Export.output.status)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "200",
+                            "201",
+                            "202"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "cpitrnb-<<<TENANT_ID>>>:SnowUpdate:1",
+            "alias": "MarkExporting",
+            "input": {
+              "sysId": "$(.execution.input.ticketSysId)",
+              "status": "",
+              "note": "Export do iFlow $(.execution.input.artifactId) criado no Content Agent (activityId $(.Export.output.body | toObject | .activityId)). Execução do Automation Pilot $(.execution.metadata.executionId).",
+              "fields": "$({u_cpi_operation_id: (.Export.output.body | toObject | .activityId | tostring)} | tojson)"
+            },
+            "description": null,
+            "progressMessage": "Atualizando o chamado: nota",
+            "initialDelay": null,
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.resumeFrom)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "EXPORT"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "WaitExport",
+            "input": {
+              "url": "$(.cas.url)/v1/operations/$(.Export.output.body | toObject | .activityId | tostring | @uri)",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.cas.clientId)",
+              "clientSecret": "$(.cas.clientSecret)",
+              "tokenUrl": "$(.cas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Aguardando o export",
+            "initialDelay": {
+              "interval": "15s",
+              "when": null
+            },
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.resumeFrom)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "EXPORT"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.WaitExport.output.body | toObject | .state // \"\" | ascii_upcase)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "FINISHED"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": {
+              "maxCount": 3,
+              "delay": "30s",
+              "logic": "FIXED",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.WaitExport.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "408",
+                          "425",
+                          "429",
+                          "500",
+                          "502",
+                          "503",
+                          "504",
+                          "-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": {
+              "maxCount": 30,
+              "delay": "30s",
+              "failOnMaxCount": true,
+              "until": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.WaitExport.output.body | toObject | .state // \"\" | ascii_upcase)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "FINISHED",
+                          "FAILED",
+                          "ERROR",
+                          "ABORTED",
+                          "CANCELLED"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "errorMessages": [
+              {
+                "message": "O export falhou no Content Agent (state $(.WaitExport.output.body | toObject | .state)): $(.WaitExport.output.body | toObject | [.messages] | flatten | map(select(. != null) | .text) | join(\" | \"))",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.WaitExport.output.body | toObject | .state // \"\" | ascii_upcase)",
+                          "operator": "EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "FAILED",
+                            "ERROR",
+                            "ABORTED",
+                            "CANCELLED"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "message": "O export não terminou em 15 minutos (state $(.WaitExport.output.body | toObject | .state))",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.WaitExport.output.body | toObject | .state // \"\" | ascii_upcase)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "FINISHED"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "GetTr",
+            "input": {
+              "url": "$(.cas.url)/v1/operations/$(.Export.output.body | toObject | .activityId | tostring | @uri)/config",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.cas.clientId)",
+              "clientSecret": "$(.cas.clientSecret)",
+              "tokenUrl": "$(.cas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Lendo o ID da transport request",
+            "initialDelay": null,
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.resumeFrom)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "EXPORT"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": null,
+            "autoRetry": {
+              "maxCount": 3,
+              "delay": "30s",
+              "logic": "FIXED",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.GetTr.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "408",
+                          "425",
+                          "429",
+                          "500",
+                          "502",
+                          "503",
+                          "504",
+                          "-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": {
+              "maxCount": 10,
+              "delay": "15s",
+              "failOnMaxCount": true,
+              "until": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.GetTr.output.body // \"{}\" | toObject | .transportRequestID // \"\" | tostring)",
+                        "operator": "NOT_EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          ""
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "errorMessages": [
+              {
+                "message": "O export terminou, mas o Content Agent não devolveu o transportRequestID",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.GetTr.output.body // \"{}\" | toObject | .transportRequestID // \"\" | tostring)",
+                          "operator": "EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            ""
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "cpitrnb-<<<TENANT_ID>>>:SnowUpdate:1",
+            "alias": "MarkImporting",
+            "input": {
+              "sysId": "$(.execution.input.ticketSysId)",
+              "status": "IMPORTING",
+              "note": "Export concluído. Importando a request $(((.GetTr.output.body // \"{}\" | toObject | .transportRequestID) // .execution.input.trId)) no nó de QAS.",
+              "fields": "$({u_cpi_tr_id: (((.GetTr.output.body // \"{}\" | toObject | .transportRequestID) // .execution.input.trId) | tostring)} | tojson)"
+            },
+            "description": null,
+            "progressMessage": "Atualizando o chamado: IMPORTING",
+            "initialDelay": null,
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.resumeFrom)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "EXPORT",
+                        "IMPORT"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "StartImport",
+            "input": {
+              "url": "$(.tms.uri)/v2/nodes/$(.tms.qasNodeId)/transportRequests/import",
+              "method": "POST",
+              "headers": "{\"Accept\": \"application/json\", \"Content-Type\": \"application/json\"}",
+              "clientId": "$(.tms.clientId)",
+              "clientSecret": "$(.tms.clientSecret)",
+              "tokenUrl": "$(.tms.tokenUrl)",
+              "timeout": "60",
+              "body": "$({namedUser: .tms.namedUser, transportRequests: [(((.GetTr.output.body // \"{}\" | toObject | .transportRequestID) // .execution.input.trId) | tonumber)]} | tojson)"
+            },
+            "description": null,
+            "progressMessage": "Import por ID no cTMS",
+            "initialDelay": null,
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.resumeFrom)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "EXPORT",
+                        "IMPORT"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.StartImport.output.status)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "200",
+                        "201",
+                        "202"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": {
+              "maxCount": 6,
+              "delay": "30s",
+              "logic": "INCREMENTAL",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.StartImport.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "408",
+                          "425",
+                          "429",
+                          "500",
+                          "502",
+                          "503",
+                          "504",
+                          "-1"
+                        ]
+                      },
+                      {
+                        "expression": "$(.StartImport.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "400",
+                          "404",
+                          "409",
+                          "423"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "cTMS recusou o import da request $(((.GetTr.output.body // \"{}\" | toObject | .transportRequestID) // .execution.input.trId)) (HTTP $(.StartImport.output.status)): $(.StartImport.output.body // \"\" | tostring | .[0:300])",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.StartImport.output.status)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "200",
+                            "201",
+                            "202"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "WaitImport",
+            "input": {
+              "url": "$(.tms.uri)/v2/actions/$((.StartImport.output.body // \"{}\" | toObject | .actionId // \"\" | tostring))",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.tms.clientId)",
+              "clientSecret": "$(.tms.clientSecret)",
+              "tokenUrl": "$(.tms.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Aguardando o import",
+            "initialDelay": {
+              "interval": "15s",
+              "when": null
+            },
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.resumeFrom)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "EXPORT",
+                        "IMPORT"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "succeeded",
+                        "warning",
+                        "su",
+                        "wa"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": {
+              "maxCount": 3,
+              "delay": "30s",
+              "logic": "FIXED",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.WaitImport.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "408",
+                          "425",
+                          "429",
+                          "500",
+                          "502",
+                          "503",
+                          "504",
+                          "-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": {
+              "maxCount": 30,
+              "delay": "30s",
+              "failOnMaxCount": true,
+              "until": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "succeeded",
+                          "warning",
+                          "su",
+                          "wa",
+                          "error",
+                          "fatal",
+                          "er",
+                          "fa"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "errorMessages": [
+              {
+                "message": "Import da request $(((.GetTr.output.body // \"{}\" | toObject | .transportRequestID) // .execution.input.trId)) terminou com status $(.WaitImport.output.body | toObject | .status) (ação $((.StartImport.output.body // \"{}\" | toObject | .actionId // \"\" | tostring))). Veja o log no cTMS.",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "succeeded",
+                            "warning",
+                            "su",
+                            "wa"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "cpitrnb-<<<TENANT_ID>>>:SnowUpdate:1",
+            "alias": "MarkDeploying",
+            "input": {
+              "sysId": "$(.execution.input.ticketSysId)",
+              "status": "DEPLOYING",
+              "note": "Deploy do iFlow $(.execution.input.artifactId) disparado em QAS.",
+              "fields": "$({u_cpi_action_id: (.StartImport.output.body // \"{}\" | toObject | .actionId // \"\" | tostring)} | tojson)"
+            },
+            "description": null,
+            "progressMessage": "Atualizando o chamado: DEPLOYING",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "Deploy",
+            "input": {
+              "url": "$(.qas.apiUrl)/api/v1/DeployIntegrationDesigntimeArtifact?Id=%27$(.execution.input.artifactId | @uri)%27&Version=%27active%27",
+              "method": "POST",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.qas.clientId)",
+              "clientSecret": "$(.qas.clientSecret)",
+              "tokenUrl": "$(.qas.tokenUrl)",
+              "timeout": "60",
+              "body": ""
+            },
+            "description": null,
+            "progressMessage": "Deploy em QAS",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.Deploy.output.status)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "200",
+                        "201",
+                        "202"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": {
+              "maxCount": 3,
+              "delay": "30s",
+              "logic": "FIXED",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.Deploy.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "408",
+                          "425",
+                          "429",
+                          "500",
+                          "502",
+                          "503",
+                          "504",
+                          "-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "O CPI QAS recusou o deploy (HTTP $(.Deploy.output.status)): $(.Deploy.output.body // \"\" | tostring | .[0:300])",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.Deploy.output.status)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "200",
+                            "201",
+                            "202"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "WaitDeploy",
+            "input": {
+              "url": "$(.qas.apiUrl)/api/v1/IntegrationRuntimeArtifacts(%27$(.execution.input.artifactId | @uri)%27)",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.qas.clientId)",
+              "clientSecret": "$(.qas.clientSecret)",
+              "tokenUrl": "$(.qas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Aguardando o iFlow subir em QAS",
+            "initialDelay": {
+              "interval": "15s",
+              "when": null
+            },
+            "pause": null,
+            "when": null,
+            "validate": {
+              "semantic": "AND",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Status // \"\")",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "STARTED"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Version // \"\")",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "$(.execution.input.version)"
+                      ]
+                    },
+                    {
+                      "expression": "$(.execution.input.version)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "active"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": {
+              "maxCount": 3,
+              "delay": "30s",
+              "logic": "FIXED",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.WaitDeploy.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "408",
+                          "425",
+                          "429",
+                          "500",
+                          "502",
+                          "503",
+                          "504",
+                          "-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": {
+              "maxCount": 20,
+              "delay": "30s",
+              "failOnMaxCount": true,
+              "until": {
+                "semantic": "AND",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Status // \"\")",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "STARTED",
+                          "ERROR"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | tonumber) >= (.execution.metadata.startTime - 120000))",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "true"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "errorMessages": [
+              {
+                "message": "O iFlow $(.execution.input.artifactId) ficou em ERROR em QAS. Veja o erro em Monitor > Manage Integration Content no QAS.",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Status // \"\")",
+                          "operator": "EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "ERROR"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "message": "Em QAS subiu a versão $((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Version), mas o chamado pede $(.execution.input.version). Confira a versão salva em DEV.",
+                "when": {
+                  "semantic": "AND",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Status // \"\")",
+                          "operator": "EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "STARTED"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "semantic": "AND",
+                      "cases": [
+                        {
+                          "expression": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Version // \"\")",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "$(.execution.input.version)"
+                          ]
+                        },
+                        {
+                          "expression": "$(.execution.input.version)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "active"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | tonumber) >= (.execution.metadata.startTime - 120000))",
+                          "operator": "EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "true"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "message": "O iFlow não chegou a STARTED em 10 minutos (status $((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Status // \"desconhecido\")).",
+                "when": null
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "cpitrnb-<<<TENANT_ID>>>:SnowUpdate:1",
+            "alias": "MarkSuccess",
+            "input": {
+              "sysId": "$(.execution.input.ticketSysId)",
+              "status": "SUCCESS",
+              "note": "iFlow $(.execution.input.artifactId) versão $((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Version) em QAS com status STARTED.",
+              "fields": "{}"
+            },
+            "description": null,
+            "progressMessage": "Atualizando o chamado: SUCCESS",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [],
+            "dryRun": null
+          }
+        ],
+        "listeners": [
+          {
+            "status": "FAILED",
+            "execute": "cpitrnb-<<<TENANT_ID>>>:SnowUpdate:1",
+            "when": null,
+            "input": {
+              "sysId": "$(.execution.input.ticketSysId)",
+              "status": "FAILED",
+              "fields": "{}",
+              "note": "Execução $(.execution.metadata.executionId) do Automation Pilot falhou: $(.execution.error.message // .execution.error.originalMessage // \"sem mensagem\")"
+            }
+          },
+          {
+            "status": "ABORTED",
+            "execute": "cpitrnb-<<<TENANT_ID>>>:SnowUpdate:1",
+            "when": null,
+            "input": {
+              "sysId": "$(.execution.input.ticketSysId)",
+              "status": "FAILED",
+              "fields": "{}",
+              "note": "Execução $(.execution.metadata.executionId) do Automation Pilot foi abortada no passo $(.execution.metadata.currentExecutorPath // \"?\"). Confira no cTMS e no QAS até onde chegou antes de retomar."
+            }
+          }
+        ]
+      },
+      "tags": {
+        "scenario": "cpi-etapa-b"
+      }
+    }
+  ]
+}
