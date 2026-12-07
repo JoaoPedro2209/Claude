@@ -104,7 +104,7 @@ O Hub de Arquitetura lista estilos de conexão com as APIs do ServiceNow. Esta s
 | --- | --- |
 | RT-01 | O SAP Automation Pilot só está disponível para a conta numa região da Europa |
 | RT-02 | O cTMS e os tenants CPI estão no Brasil |
-| RT-03 | A API de export do Content Agent precisa ser confirmada (ver seção 17). A documentação oficial já confirma que ela existe só no plano `application` com a role `Export`; falta o contrato (endpoints e corpo), que fica atrás de login no api.sap.com |
+| RT-03 | API de export do Content Agent: contrato lido no api.sap.com em dezembro de 2026 (`/v1/contentResources`, `/v1/contentResources/export` com `exportMode = TransportManagementService`, `/v1/operations/{activityId}/config` com o `transportRequestID`). Plano `application`, scope `export`. Falta o teste de bancada (ver `cpi-iflows/IMPLEMENTACAO-CPI.md`, seção 15) |
 
 ---
 
@@ -549,7 +549,7 @@ Em seguida, a iFlow lê `TRP_SNOW_CLIENT` (SecureStoreService), monta o corpo `a
 | **D1** | Tenant de orquestração | QAS · dedicado · produção | QAS na fase 1; dedicado antes de PRD | Arquitetura + Integração |
 | **D2** | Chave privada do JWT | HSM assina · Keystore do CPI · cofre entrega | Keystore do CPI se aceito; senão HSM assina | Segurança da Informação |
 | D3 | Cloud ALM | Adotar · não adotar | Avaliar na fase 2 | Governança de mudança |
-| P1 | API de export do Content Agent | — | Confirmar antes da construção das iFlows | SAP / doc oficial |
+| P1 | API de export do Content Agent | — | Contrato confirmado no api.sap.com; falta o teste de bancada no tenant | SAP / doc oficial |
 | P2 | Servidor de autorização | OAuth provider do ServiceNow · IdP corporativo | — | Time ServiceNow |
 | P3 | Parâmetro do JWT | `assertion` · `client_assertion` | — | Time ServiceNow |
 | P4 | Escopo do token | — | Só a Table API das tabelas da seção 11 | Time ServiceNow |

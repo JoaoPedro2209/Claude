@@ -174,6 +174,8 @@ Avise os devs da janela de virada. Durante a janela, ninguém clica em Transport
 
 Esta fase decide o resto. Não mexe em nada do ambiente.
 
+> **Situação em dezembro de 2026:** o contrato da API foi lido no api.sap.com e a Etapa B passou a ser o caminho do projeto. Endpoints, corpo e respostas estão em `cpi-iflows/IMPLEMENTACAO-CPI.md`, seção 15.1. O que falta desta fase é o teste de bancada (6.2, roteiro detalhado na seção 15.2 daquele guia).
+
 ### 6.1 Onde procurar
 
 1. Com o seu login, abra no help.sap.com o guia do **SAP Content Agent Service → Consuming APIs**. O que essa página já confirma: a API existe, só no plano `application`. O contrato (endpoints e corpo) está no item 2.

@@ -9,7 +9,9 @@ Cada sistema sobe numa porta própria e fala HTTP de verdade com os iFlows:
   18081  XSUAA        /oauth/token (client credentials) dos service keys
   18082  cTMS         /v2/nodes, fila, import por ID, ações
   18084  CPI QAS      /api/v1/DeployIntegrationDesigntimeArtifact e IntegrationRuntimeArtifacts
-  18085  Content Agent (Etapa B) - API HIPOTÉTICA, só para exercitar os scripts
+  18085  Content Agent (Etapa B) - /v1/contentResources, /v1/contentResources/export,
+                      /v1/operations/{activityId} e /config, no formato do SAP Business
+                      Accelerator Hub (exemplos da especificação; comportamento real a confirmar)
   18090  Controle     /_lab/* (zerar, semear chamados, simular o clique em Transport,
                       injetar falhas, ler o estado e o registro de requisições)
 
@@ -108,7 +110,11 @@ def reset(cfg=None):
                 "require_csrf": False,
             },
             # ---------------- Content Agent (hipotético)
-            "cas": {"operations": {}, "export_polls": 1, "designtime_dev": {}},
+            # Content Agent de DEV: pacotes -> iFlows -> versão salva em DEV
+            "cas": {"operations": {}, "export_polls": 1, "config_delay_polls": 0, "export_result": "FINISHED",
+                    "forward_delay": 0, "cpi_enabled": True, "pending_trs": [],
+                    "packages": {"Z_PEDIDOS": {"resourceID": "5f1c-guid-pedidos",
+                                               "iflows": {"IF_Pedidos_SAP": "1.0.3", "IF_Outro_Do_Pacote": "2.1.0"}}}},
         })
         for path, value in (cfg.get("set") or {}).items():
             set_path(path, value)
@@ -369,6 +375,13 @@ def ctms(handler, method, path, params, body):
     if not xsuaa_check(handler, "ctms"):
         return
     ct = S["ctms"]
+    # requests criadas pelo export do Content Agent chegam na fila de QAS com atraso configurável
+    for pend in list(S["cas"]["pending_trs"]):
+        if pend["wait"] <= 0:
+            ct["queues"][2].append(pend["tr"])
+            S["cas"]["pending_trs"].remove(pend)
+        else:
+            pend["wait"] -= 1
     if method == "GET" and path == "/v2/nodes":
         return handler.reply(200, {"nodes": list(ct["nodes"].values())})
 
@@ -490,34 +503,95 @@ def cpiqas(handler, method, path, params, body):
 
 # ------------------------------------------------------------------ Content Agent (HIPOTÉTICO)
 
+def cas_error(handler, status, code, message):
+    handler.reply(status, {"code": code, "message": message, "timestamp": now_utc().isoformat()})
+
+
+def cas_resources():
+    out = []
+    if not S["cas"]["cpi_enabled"]:
+        return out
+    for pkg, p in S["cas"]["packages"].items():
+        out.append({"resourceID": p["resourceID"], "type": "CloudIntegration", "subType": "IntegrationPackage",
+                    "id": pkg, "name": pkg, "version": "1.0.0", "title": pkg, "vendor": "Bradesco",
+                    "contentUrl": "/IntegrationPackage/" + pkg, "componentQueryPattern": "?[id={ID}]",
+                    "components": [{"id": i, "name": i, "type": "iflow", "version": v, "exportable": "true",
+                                    "mandatory": "false"} for i, v in p["iflows"].items()]})
+    return out
+
+
 def cas(handler, method, path, params, body):
-    """API inventada para a Etapa B. O contrato real precisa ser confirmado no tenant."""
+    """Content Agent, plano application, scope export."""
     if not xsuaa_check(handler, "cas", "Export"):
         return
     c = S["cas"]
-    if method == "POST" and path == "/lab/export":
-        data = json.loads(body or "{}")
-        dt = c["designtime_dev"].get(data.get("artifactId"))
-        if not dt:
-            return handler.reply(404, {"message": "Conteúdo não encontrado em DEV"})
-        op = "op-%d" % next_id()
-        c["operations"][op] = {"id": op, "status": "RUNNING", "polls": 0, "data": data, "dt": dt}
-        return handler.reply(202, {"id": op})
-    m = re.fullmatch(r"/lab/export/(op-\d+)", path)
+    if method == "GET" and path == "/v1/contentResources":
+        res = cas_resources()
+        return handler.reply(200, {"count": len(res), "contentResources": res})
+
+    if method == "POST" and path == "/v1/contentResources/export":
+        try:
+            data = json.loads(body or "{}")
+        except ValueError:
+            return cas_error(handler, 400, "BAD_REQUEST", "Corpo não é JSON")
+        if not data.get("exportMode") or not data.get("contentResources"):
+            return cas_error(handler, 400, "BAD_REQUEST", "exportMode e contentResources são obrigatórios")
+        if data["exportMode"] != "TransportManagementService":
+            return cas_error(handler, 422, "UNPROCESSABLE", "exportMode desconhecido: " + str(data["exportMode"]))
+        if data.get("sourceNode") != "DEV":
+            return cas_error(handler, 422, "UNPROCESSABLE", "Nó de origem não existe no cTMS: " + str(data.get("sourceNode")))
+        res = data["contentResources"][0]
+        pkg = next((k for k, p in c["packages"].items() if p["resourceID"] == res.get("resourceID")), None)
+        if not pkg or res.get("type") != "CloudIntegration":
+            return cas_error(handler, 422, "UNPROCESSABLE", "Recurso não encontrado: " + str(res.get("resourceID")))
+        comps = res.get("components") or []
+        if any(cp.get("id") not in c["packages"][pkg]["iflows"] for cp in comps):
+            return cas_error(handler, 422, "UNPROCESSABLE", "Componente não existe no pacote")
+        aid = "act-%d" % next_id()
+        c["operations"][aid] = {"activityId": aid, "processId": "p-" + aid, "processType": "Export",
+                                "startedAt": now_utc().isoformat(), "state": "RUNNING", "progress": 0,
+                                "polls": 0, "cfg_polls": 0, "data": data, "pkg": pkg,
+                                "iflows": [cp["id"] for cp in comps] or list(c["packages"][pkg]["iflows"]),
+                                "tr": None, "messages": None}
+        op = c["operations"][aid]
+        return handler.reply(200, {k: op[k] for k in ("activityId", "processId", "processType", "startedAt", "state", "progress")})
+
+    m = re.fullmatch(r"/v1/operations/([^/]+)(/config)?", path)
     if m and method == "GET":
         op = c["operations"].get(m.group(1))
         if not op:
-            return handler.reply(404, {"message": "Operação não encontrada"})
-        if op["status"] == "RUNNING":
+            return cas_error(handler, 404, "NOT_FOUND", "Activity not found")
+        if m.group(2):
+            if op["state"] == "FINISHED":
+                op["cfg_polls"] += 1
+            ready = op["state"] == "FINISHED" and op["cfg_polls"] > c["config_delay_polls"]
+            return handler.reply(200, {"activityID": op["activityId"], "fileID": "f-" + op["activityId"], "mtarFileID": 0,
+                                       "transportRequestID": str(op["tr"]) if ready else "",
+                                       "transportRequestURL": "http://lab/tr/%s" % op["tr"] if ready else "",
+                                       "trStatus": {"nodes": [{"name": "DEV", "status": "INITIAL", "logs": {}}]} if ready else {}})
+        if op["state"] == "RUNNING":
             op["polls"] += 1
+            op["progress"] = min(90, op["polls"] * 30)
             if op["polls"] > c["export_polls"]:
-                tr_id = next_id()
-                S["ctms"]["queues"][2].append(new_tr(tr_id, op["data"].get("description", ""), {
-                    "artifact": op["data"]["artifactId"], "package": op["data"].get("packageId"),
-                    "version": op["dt"]["version"]}))
-                op.update(status="COMPLETED", transportRequestId=tr_id)
-        return handler.reply(200, {k: v for k, v in op.items() if k not in ("polls", "data", "dt")})
-    handler.reply(404, {"message": "Recurso não existe: " + path})
+                if c["export_result"] == "FAILED":
+                    op["state"] = "FAILED"
+                    op["messages"] = {"id": "m1", "text": "Destination CloudIntegration not found in subaccount", "type": "ERROR",
+                                      "timestamp": now_utc().isoformat()}
+                else:
+                    tr_id = next_id()
+                    pkg = op["pkg"]
+                    tr = new_tr(tr_id, op["data"].get("description", ""), {
+                        "artifact": op["iflows"][0], "package": pkg,
+                        "version": c["packages"][pkg]["iflows"][op["iflows"][0]]})
+                    tr["createdBy"] = op["data"].get("transportUser") or "content-agent"
+                    c["pending_trs"].append({"tr": tr, "wait": c["forward_delay"]})
+                    op.update(state="FINISHED", progress=100, tr=tr_id)
+        out = {k: op[k] for k in ("activityId", "processType", "startedAt", "state", "progress")}
+        out["operationType"] = "Export"
+        if op["messages"]:
+            out["messages"] = op["messages"]
+        return handler.reply(200, out)
+    cas_error(handler, 404, "NOT_FOUND", "Recurso não existe: " + path)
 
 
 def new_tr(tr_id, description, content, status="initial"):

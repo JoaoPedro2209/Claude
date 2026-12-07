@@ -77,9 +77,8 @@ try { s1.ticketsToLines(msg([:], [:], '{"result":[{"sys_id":"a1","number":"RITM0
 
 // ================================================================ TRP_02
 def s2 = load("TRP_02_AdvanceTicket.groovy")
-def cfg = [EXPORT_MODE: "API", CAS_DEV_URL: "https://cas", CAS_EXPORT_PATH: "/x/export", CAS_EXPORT_BODY_TEMPLATE: '{"pkg":"#PACKAGE_ID#","desc":"#TICKET#"}',
-  CAS_OPID_JSONPATH: "id", CAS_STATUS_PATH: "/x/export/#OPERATION_ID#", CAS_STATUS_JSONPATH: "status", CAS_DONE_VALUES: "COMPLETED,SUCCEEDED",
-  CAS_FAILED_VALUES: "FAILED,ERROR", CAS_TRID_JSONPATH: "transportRequest.id",
+def cfg = [EXPORT_MODE: "API", CAS_DEV_URL: "https://cas/", CAS_SOURCE_NODE: "DEV", CAS_TRANSPORT_USER: "-", CAS_CHECK_VERSION: "-",
+  CAS_DONE_VALUES: "-", CAS_FAILED_VALUES: "-",
   CTMS_URI: "https://tms", CTMS_QAS_NODE_ID: "42", CTMS_NAMED_USER: "cpi", CTMS_IMPORT_PATH: "/v2/nodes/#NODE_ID#/transportRequests/import",
   CTMS_ACTIONID_JSONPATH: "actionId", CTMS_ACTION_PATH: "/v2/actions/#ACTION_ID#", CTMS_ACTION_STATUS_JSONPATH: "status",
   CTMS_ACTION_OK_VALUES: "-", CTMS_ACTION_FAILED_VALUES: "-", CTMS_IMPORTABLE_VALUES: "-",
@@ -91,14 +90,33 @@ def ago = { int min -> fmt.format(new Date(System.currentTimeMillis() - min * 60
 def fields = { Message mm -> J(P(mm, "UPD_FIELDS")) }
 def start = { Map t, Map over = [:] -> def mm = msg(cfg + over, ["X-Trp-Snow-Token": "TOK"], ticket(t)); s2.prepare(mm); mm }
 
-// PENDING com export por API
+// PENDING com export por API (contrato do SAP Business Accelerator Hub)
 m = start([u_cpi_transport_status: "PENDING"])
 check(P(m, "ROUTE") == "EXPORT" && P(m, "UPDATE") == "false", "PENDING + API -> rota EXPORT")
 check(H(m, "X-Trp-Snow-Token") == "" && P(m, "SNOW_TOKEN") == "TOK" && H(m, "SAP_ApplicationID") == "RITM001", "token vira propriedade")
-s2.buildExportRequest(m); check(B(m) == '{"pkg":"PKG_A","desc":"RITM001"}', "corpo do export")
-m.setBody('{"id":"op-9"}'); s2.handleExportResponse(m)
-check(fields(m).u_cpi_transport_status == "EXPORTING" && fields(m).u_cpi_operation_id == "op-9" && P(m, "UPDATE") == "true", "-> EXPORTING")
-m = start([u_cpi_transport_status: "PENDING"]); m.setBody('{}'); s2.handleExportResponse(m); check(fields(m).u_cpi_transport_status == "FAILED", "export sem ID -> FAILED")
+check(P(m, "CAS_RESOURCES_URL") == "https://cas/v1/contentResources" && P(m, "CAS_EXPORT_URL") == "https://cas/v1/contentResources/export", "URLs padrão do Content Agent")
+def resList = { String compVersion, Map extraComp = [:] -> JsonOutput.toJson([count: 2, contentResources: [
+    [resourceID: "g-other", type: "CloudIntegration", subType: "IntegrationPackage", id: "PKG_B", components: [[id: "IF_A", type: "iflow", version: "9.9.9"]]],
+    [resourceID: "g-1", type: "CloudIntegration", subType: "IntegrationPackage", id: "PKG_A", name: "Pacote A", version: "1.0.0",
+     components: [[id: "IF_Z", type: "iflow", version: "1.0.0"], [id: "IF_A", name: "iFlow A", type: "iflow", version: compVersion, exportable: "true"] + extraComp]]]]) }
+m.setBody(resList("1.0.3")); s2.buildExportRequest(m); def eb = J(B(m))
+check(P(m, "NEXT") == "START_EXPORT" && eb.exportMode == "TransportManagementService" && eb.sourceNode == "DEV" && !eb.containsKey("transportUser"), "corpo do export: modo cTMS e nó de origem")
+check(eb.description.startsWith("RITM001 ") && eb.contentResources.size() == 1 && eb.contentResources[0].resourceID == "g-1", "export do pacote certo, descrição com o nº do chamado")
+check(eb.contentResources[0].components*.id == ["IF_A"] && eb.contentResources[0].type == "CloudIntegration", "export só do iFlow do chamado")
+m = start([u_cpi_transport_status: "PENDING"]); m.setBody(resList("1.0.2")); s2.buildExportRequest(m)
+check(fields(m).u_cpi_transport_status == "FAILED" && fields(m).u_cpi_message.contains("1.0.2") && P(m, "NEXT") == "", "versão em DEV diferente da do chamado -> FAILED antes de exportar")
+m = start([u_cpi_transport_status: "PENDING"]); m.setBody(resList("1.0.3-draft")); s2.buildExportRequest(m); check(P(m, "NEXT") == "START_EXPORT", "sufixo -draft não atrapalha a comparação")
+m = start([u_cpi_transport_status: "PENDING"], [CAS_CHECK_VERSION: "false"]); m.setBody(resList("1.0.2")); s2.buildExportRequest(m); check(P(m, "NEXT") == "START_EXPORT", "conferência de versão desligável")
+m = start([u_cpi_transport_status: "PENDING", u_cpi_package_id: "PKG_X"]); m.setBody(resList("1.0.3")); s2.buildExportRequest(m); check(fields(m).u_cpi_message.contains("PKG_X"), "pacote inexistente -> FAILED")
+m = start([u_cpi_transport_status: "PENDING", u_cpi_artifact_id: "IF_NAO"]); m.setBody(resList("1.0.3")); s2.buildExportRequest(m); check(fields(m).u_cpi_message.contains("IF_NAO"), "iFlow fora do pacote -> FAILED")
+m = start([u_cpi_transport_status: "PENDING"]); m.setBody(resList("1.0.3", [exportable: "false"])); s2.buildExportRequest(m); check(fields(m).u_cpi_message.contains("não exportável"), "iFlow não exportável -> FAILED")
+m = start([u_cpi_transport_status: "PENDING"]); m.setBody('{"activityId":"act-9","state":"RUNNING"}'); s2.handleExportResponse(m)
+check(fields(m).u_cpi_transport_status == "EXPORTING" && fields(m).u_cpi_operation_id == "act-9" && P(m, "UPDATE") == "true", "-> EXPORTING com o activityId")
+m = start([u_cpi_transport_status: "PENDING"]); m.setBody('{}'); s2.handleExportResponse(m); check(fields(m).u_cpi_transport_status == "FAILED", "export sem activityId -> FAILED")
+m = start([u_cpi_transport_status: "PENDING"]); m.setBody('{"activityId":"a","state":"FAILED"}'); s2.handleExportResponse(m); check(fields(m).u_cpi_transport_status == "FAILED", "export que já nasce FAILED")
+try { s2.prepare(msg(cfg + [CAS_SOURCE_NODE: "-"], ["X-Trp-Snow-Token": "TOK"], ticket([u_cpi_transport_status: "PENDING"]))); check(false, "sem CAS_SOURCE_NODE deveria lançar") } catch (IllegalStateException e) { check(e.message.contains("CAS_SOURCE_NODE"), "Etapa B exige o nó de origem") }
+def cf = start([u_cpi_transport_status: "PENDING"]); cf.setProperty("CamelExceptionCaught", new IllegalStateException("[TRP-CONFIG] Parâmetro CAS_SOURCE_NODE vazio no IF_TRP_02"))
+try { s2.handleError(cf); check(false, "erro de configuração deveria lançar") } catch (IllegalStateException e) { check(e.message.startsWith("[TRP-CONFIG]"), "erro de configuração não derruba o chamado") }
 
 // PENDING na contingência
 m = start([u_cpi_transport_status: "PENDING"], [EXPORT_MODE: "MANUAL_TR"])
@@ -111,16 +129,25 @@ m = start([u_cpi_transport_status: "PENDING", u_cpi_artifact_version: "Draft"]);
 m = start([u_cpi_transport_status: "PENDING", u_cpi_artifact_version: "active"]); check(P(m, "ROUTE") == "EXPORT", "versão active aceita")
 
 // EXPORTING
-m = start([u_cpi_transport_status: "EXPORTING", u_cpi_operation_id: "op-9", u_cpi_stage_since: ago(3)])
-check(P(m, "ROUTE") == "CHECK_EXPORT" && P(m, "CAS_STATUS_URL") == "https://cas/x/export/op-9", "EXPORTING -> CHECK_EXPORT")
-m.setBody('{"status":"Running"}'); s2.evaluateExportStatus(m); check(P(m, "NEXT") == "" && P(m, "UPDATE") == "false", "export em andamento")
-m.setBody('{"status":"Completed","transportRequest":{"id":777}}'); s2.evaluateExportStatus(m); check(P(m, "NEXT") == "START_IMPORT" && P(m, "TR_ID") == "777", "export concluído")
+def exp = { String status, String config, int code = 200 ->
+    def mm = start([u_cpi_transport_status: "EXPORTING", u_cpi_operation_id: "act-9", u_cpi_stage_since: ago(3)])
+    mm.setBody(status); s2.captureExportStatus(mm); mm.setHeader("CamelHttpResponseCode", code); mm.setBody(config); s2.evaluateExportStatus(mm); mm }
+m = start([u_cpi_transport_status: "EXPORTING", u_cpi_operation_id: "act-9", u_cpi_stage_since: ago(3)])
+check(P(m, "ROUTE") == "CHECK_EXPORT" && P(m, "CAS_STATUS_URL") == "https://cas/v1/operations/act-9" && P(m, "CAS_CONFIG_URL") == "https://cas/v1/operations/act-9/config", "EXPORTING -> CHECK_EXPORT")
+m = exp('{"activityId":"act-9","state":"RUNNING"}', '{"activityID":"act-9"}'); check(P(m, "NEXT") == "" && P(m, "UPDATE") == "false", "export em andamento")
+m = exp('{"state":"FINISHED"}', '{"activityID":"act-9","transportRequestID":""}'); check(P(m, "NEXT") == "" && P(m, "UPDATE") == "false", "FINISHED sem ID ainda: espera")
+m = exp('{"state":"FINISHED"}', '', 404); check(P(m, "NEXT") == "" && P(m, "UPDATE") == "false", "config ainda indisponível: espera")
+m = exp('{"state":"FINISHED"}', '{"activityID":"act-9","transportRequestID":"777","trStatus":{"nodes":[{"name":"DEV","status":"INITIAL"}]}}')
+check(P(m, "NEXT") == "START_IMPORT" && P(m, "TR_ID") == "777", "export concluído com transportRequestID")
 s2.buildImportRequest(m)
 check(P(m, "CTMS_IMPORT_URL") == "https://tms/v2/nodes/42/transportRequests/import" && J(B(m)).transportRequests == [777] && J(B(m)).namedUser == "cpi", "corpo do import por ID")
 m.setBody('{"actionId":555}'); s2.handleImportResponse(m)
 check(fields(m).u_cpi_transport_status == "IMPORTING" && fields(m).u_cpi_tr_id == "777" && fields(m).u_cpi_action_id == "555" && P(m, "NEXT") == "", "-> IMPORTING")
-m = start([u_cpi_transport_status: "EXPORTING", u_cpi_stage_since: ago(3)]); m.setBody('{"status":"FAILED"}'); s2.evaluateExportStatus(m); check(fields(m).u_cpi_transport_status == "FAILED", "export falhou")
-m = start([u_cpi_transport_status: "EXPORTING", u_cpi_stage_since: ago(3)]); m.setBody('{"status":"completed"}'); s2.evaluateExportStatus(m); check(fields(m).u_cpi_transport_status == "FAILED" && P(m, "NEXT") == "", "export sem ID da request")
+m = exp('{"state":"FAILED","messages":{"id":"x","text":"Destination CloudIntegration not found","type":"ERROR"}}', '{}')
+check(fields(m).u_cpi_transport_status == "FAILED" && fields(m).u_cpi_message.contains("Destination CloudIntegration"), "export falhou, com a mensagem do Content Agent")
+def rj = start([u_cpi_transport_status: "EXPORTING", u_cpi_stage_since: ago(3)]); rj.setProperty("NEXT", "START_IMPORT"); rj.setProperty("TR_ID", "777")
+rj.setProperty("CamelExceptionCaught", new FakeHttpEx(400, "not importable")); s2.handleError(rj); def rjr = J(B(rj))
+check(rjr.fields.u_cpi_transport_status == "WAITING_TR" && rjr.fields.u_cpi_tr_id == "777", "import recusado logo após o export: segue pela fila")
 
 // Prazo
 m = start([u_cpi_transport_status: "EXPORTING", u_cpi_stage_since: ago(20)])

@@ -11,9 +11,12 @@
  *   prepare               -> lê o chamado, decide a rota (propriedade ROUTE) e já resolve
  *                            os casos que não precisam de chamada HTTP (prazo vencido,
  *                            campos inválidos, contingência PENDING -> WAITING_TR)
- *   buildExportRequest    -> corpo do POST de export no Content Agent
- *   handleExportResponse  -> PENDING -> EXPORTING
- *   evaluateExportStatus  -> export concluído? define NEXT = START_IMPORT
+ *   buildExportRequest    -> acha o pacote e o iFlow em GET /v1/contentResources, confere a
+ *                            versão e monta o corpo do POST /v1/contentResources/export
+ *   handleExportResponse  -> PENDING -> EXPORTING (grava o activityId)
+ *   captureExportStatus   -> guarda o state de GET /v1/operations/{activityId}
+ *   evaluateExportStatus  -> com GET /v1/operations/{activityId}/config: export concluído e
+ *                            transportRequestID presente? define NEXT = START_IMPORT
  *   findTrByTicket        -> contingência: acha na fila a request com o nº do chamado
  *   buildImportRequest    -> corpo do POST de import por ID no cTMS
  *   handleImportResponse  -> -> IMPORTING (grava ID da request e da ação)
@@ -27,8 +30,8 @@
  * Valores de ROUTE: EXPORT, CHECK_EXPORT, CHECK_QUEUE, CHECK_IMPORT, CHECK_DEPLOY, DONE
  * Valores de NEXT : START_IMPORT, START_DEPLOY ou vazio
  *
- * Os endpoints do Content Agent e do cTMS vêm de parâmetros externalizados,
- * porque precisam ser confirmados no tenant (ver IMPLEMENTACAO-CPI.md).
+ * API do Content Agent (SAP Business Accelerator Hub, "SAP Content Agent Service"), plano
+ * application com o scope export. Os caminhos têm padrão e podem ser trocados por parâmetro.
  */
 import com.sap.gateway.ip.core.customdev.util.Message
 import groovy.json.JsonOutput
@@ -45,8 +48,15 @@ import java.text.SimpleDateFormat
 @Field static final String DEFAULT_QUEUE_PATH = "/v2/nodes/#NODE_ID#/transportRequests"
 @Field static final String DEFAULT_IMPORT_PATH = "/v2/nodes/#NODE_ID#/transportRequests/import"
 @Field static final String DEFAULT_ACTION_PATH = "/v2/actions/#ACTION_ID#"
+/** Caminhos padrão da API do Content Agent. */
+@Field static final String DEFAULT_CAS_RESOURCES_PATH = "/v1/contentResources"
+@Field static final String DEFAULT_CAS_EXPORT_PATH = "/v1/contentResources/export"
+@Field static final String DEFAULT_CAS_STATUS_PATH = "/v1/operations/#OPERATION_ID#"
+@Field static final String DEFAULT_CAS_CONFIG_PATH = "/v1/operations/#OPERATION_ID#/config"
 /** Marca do erro "o ServiceNow não gravou" lançado pelo IF_TRP_04 (TRP_04_SnowUpdate.groovy). */
 @Field static final String WRITE_MARKER = "[TRP-GRAVACAO]"
+/** Marca de erro de configuração do iFlow: não é culpa do chamado, então ele não vai para FAILED. */
+@Field static final String CONFIG_MARKER = "[TRP-CONFIG]"
 /** Respostas do cTMS ao import que podem ser só corrida entre dois ciclos (request já em import). */
 @Field static final List<Integer> IMPORT_REJECTED_HTTP = [400, 404, 409, 412, 422, 423]
 
@@ -193,14 +203,18 @@ def Message prepare(Message message) {
     // Configuração mínima (só cobra quando há algo a fazer)
     if (active) {
         ["CTMS_URI", "CTMS_QAS_NODE_ID"].each { k ->
-            if (!prop(message, k)) throw new IllegalStateException("Parâmetro " + k + " vazio no IF_TRP_02")
+            if (!prop(message, k)) throw new IllegalStateException(CONFIG_MARKER + " Parâmetro " + k + " vazio no IF_TRP_02")
         }
     }
 
     // URLs resolvidas (endpoints configuráveis, com padrão quando o parâmetro não existe)
     String base = prop(message, "CTMS_URI")
-    message.setProperty("CAS_EXPORT_URL", prop(message, "CAS_DEV_URL") + fill(prop(message, "CAS_EXPORT_PATH"), message))
-    message.setProperty("CAS_STATUS_URL", prop(message, "CAS_DEV_URL") + fill(prop(message, "CAS_STATUS_PATH"), message))
+    String cas = prop(message, "CAS_DEV_URL").replaceAll('/+$', '')
+    message.setProperty("CAS_RESOURCES_URL", cas + fill(prop(message, "CAS_RESOURCES_PATH") ?: DEFAULT_CAS_RESOURCES_PATH, message))
+    message.setProperty("CAS_RESOURCES_QUERY", prop(message, "CAS_RESOURCES_QUERY"))
+    message.setProperty("CAS_EXPORT_URL", cas + fill(prop(message, "CAS_EXPORT_PATH") ?: DEFAULT_CAS_EXPORT_PATH, message))
+    message.setProperty("CAS_STATUS_URL", cas + fill(prop(message, "CAS_STATUS_PATH") ?: DEFAULT_CAS_STATUS_PATH, message))
+    message.setProperty("CAS_CONFIG_URL", cas + fill(prop(message, "CAS_CONFIG_PATH") ?: DEFAULT_CAS_CONFIG_PATH, message))
     message.setProperty("CTMS_QUEUE_URL", base + fill(prop(message, "CTMS_QUEUE_PATH") ?: DEFAULT_QUEUE_PATH, message))
     message.setProperty("CTMS_ACTION_URL", base + fill(prop(message, "CTMS_ACTION_PATH") ?: DEFAULT_ACTION_PATH, message))
 
@@ -231,6 +245,9 @@ def Message prepare(Message message) {
             fail(message, "Campos inválidos no chamado: " + errors.join("; "))
             message.setProperty("ROUTE", "DONE")
         } else if (prop(message, "EXPORT_MODE").toUpperCase() == "API") {
+            ["CAS_DEV_URL", "CAS_SOURCE_NODE"].each { k ->
+                if (!prop(message, k)) throw new IllegalStateException(CONFIG_MARKER + " Parâmetro " + k + " vazio no IF_TRP_02 (EXPORT_MODE = API)")
+            }
             message.setProperty("ROUTE", "EXPORT")
         } else {
             moveTo(message, "WAITING_TR", [:],
@@ -254,40 +271,139 @@ def Message prepare(Message message) {
 
 // ---------------------------------------------------------------- export (Content Agent)
 
+/** Lista de recursos do Content Agent: aceita {"contentResources":[...]} ou a lista pura. */
+List casResources(Object body) {
+    if (body instanceof List) return body
+    if (body instanceof Map) return ((body.contentResources ?: body.value ?: body.results ?: []) as List)
+    return []
+}
+
+/** Versão do iFlow como o Content Agent devolve ("1.0.3", "1.0.3-draft"...): só os números. */
+String plainVersion(Object v) {
+    def m = ((v ?: "") as String) =~ /^(\d+(?:\.\d+)*)/
+    return m.find() ? m.group(1) : ""
+}
+
+/**
+ * Depois de GET /v1/contentResources: acha o pacote (type CloudIntegration, subType
+ * IntegrationPackage, id = pacote do chamado) e, dentro dele, o iFlow do chamado.
+ * Confere a versão do iFlow em DEV e monta o corpo do export com SÓ esse iFlow.
+ */
 def Message buildExportRequest(Message message) {
+    List list = casResources(bodyJson(message))
+    String pkg = prop(message, "PACKAGE_ID")
+    String art = prop(message, "ARTIFACT_ID")
+    String wanted = prop(message, "VERSION")
+    message.setBody("")
+
+    def resource = list.find { r ->
+        ((r.type ?: "") as String).equalsIgnoreCase("CloudIntegration") &&
+        (!r.subType || (r.subType as String).equalsIgnoreCase("IntegrationPackage")) &&
+        (r.id as String) == pkg
+    }
+    if (!resource) {
+        fail(message, "O pacote " + pkg + " não aparece no Content Agent de DEV (GET /v1/contentResources). " +
+                      "Confira o ID técnico do pacote e se o tipo Cloud Integration está ativo no Content Agent.")
+        return message
+    }
+    def component = ((resource.components ?: []) as List).find { c -> (c.id as String) == art }
+    if (!component) {
+        fail(message, "O iFlow " + art + " não aparece dentro do pacote " + pkg + " no Content Agent de DEV.")
+        return message
+    }
+    def exportable = component.exportable ?: component.isExportable
+    if (exportable != null && (exportable as String).equalsIgnoreCase("false")) {
+        fail(message, "O Content Agent marca o iFlow " + art + " como não exportável.")
+        return message
+    }
+    String devVersion = plainVersion(component.version)
+    boolean checkVersion = (prop(message, "CAS_CHECK_VERSION") ?: "true").equalsIgnoreCase("true")
+    if (checkVersion && wanted != "active" && devVersion && devVersion != wanted) {
+        fail(message, "O iFlow " + art + " está na versão " + component.version + " em DEV, mas o chamado pede " + wanted +
+                      ". Salve a versão " + wanted + " em DEV (Save as version) ou abra o chamado com a versão certa.")
+        return message
+    }
+
+    Map comp = [id: component.id, name: component.name ?: component.id, type: component.type ?: "iflow",
+                version: component.version ?: wanted, isExportable: true]
+    Map res = [resourceID: resource.resourceID, name: resource.name ?: resource.id, type: resource.type,
+               subType: resource.subType ?: "IntegrationPackage", id: resource.id, version: resource.version,
+               components: [comp]].findAll { k, v -> v != null && v != "" }
+    Map req = [
+        exportMode      : prop(message, "CAS_EXPORT_MODE") ?: "TransportManagementService",
+        requestor       : "Transporte automatico CPI",
+        sourceNode      : prop(message, "CAS_SOURCE_NODE"),
+        description     : (prop(message, "NUMBER") + " - " + art + " " + wanted).take(250),
+        transportUser   : prop(message, "CAS_TRANSPORT_USER"),
+        contentResources: [res]
+    ].findAll { k, v -> v != null && v != "" }
+
+    message.setProperty("NEXT", "START_EXPORT")
     setJsonHeaders(message)
-    message.setBody(fill(prop(message, "CAS_EXPORT_BODY_TEMPLATE"), message))
+    message.setBody(JsonOutput.toJson(req))
     return message
 }
 
 def Message handleExportResponse(Message message) {
-    def opId = jsonPath(bodyJson(message), prop(message, "CAS_OPID_JSONPATH") ?: "id")
+    def body = bodyJson(message)
+    def opId = jsonPath(body, prop(message, "CAS_OPID_JSONPATH") ?: "activityId")
+    String state = ((jsonPath(body, "state") ?: "") as String).toUpperCase()
     message.setBody("")
+    message.setProperty("NEXT", "")
     if (!opId) {
-        fail(message, "Content Agent não devolveu o ID da operação de export")
+        fail(message, "O Content Agent não devolveu o activityId do export")
+        return message
+    }
+    if (state in csvUpper(prop(message, "CAS_FAILED_VALUES"), "FAILED,ERROR,ABORTED,CANCELLED")) {
+        fail(message, "O export " + opId + " já nasceu com state " + state + " no Content Agent.")
         return message
     }
     moveTo(message, "EXPORTING", [u_cpi_operation_id: opId as String],
-           "Export criado no Content Agent (operação " + opId + ").")
+           "Export do iFlow " + prop(message, "ARTIFACT_ID") + " criado no Content Agent (activityId " + opId + ").")
     return message
 }
 
-def Message evaluateExportStatus(Message message) {
+/** Depois de GET /v1/operations/{activityId}: guarda o state e as mensagens para o passo seguinte. */
+def Message captureExportStatus(Message message) {
     def body = bodyJson(message)
-    String status = ((jsonPath(body, prop(message, "CAS_STATUS_JSONPATH") ?: "status") ?: "") as String).toUpperCase()
+    message.setProperty("CAS_STATE", ((jsonPath(body, prop(message, "CAS_STATUS_JSONPATH") ?: "state") ?: "") as String).toUpperCase())
+    def msgs = body instanceof Map ? body.messages : null
+    List texts = (msgs instanceof List ? msgs : (msgs ? [msgs] : [])).collect { it instanceof Map ? it.text : it }.findAll { it }
+    message.setProperty("CAS_MESSAGES", texts.join(" | ").take(300))
     message.setBody("")
-    if (status in csvUpper(prop(message, "CAS_DONE_VALUES"), "COMPLETED,SUCCEEDED,SUCCESS")) {
-        def trId = jsonPath(body, prop(message, "CAS_TRID_JSONPATH"))
-        if (!trId) {
-            fail(message, "Export concluído sem ID de transport request na resposta")
-            return message
-        }
-        message.setProperty("TR_ID", trId as String)
-        message.setProperty("NEXT", "START_IMPORT")
-    } else if (status in csvUpper(prop(message, "CAS_FAILED_VALUES"), "FAILED,ERROR")) {
-        fail(message, "Export falhou no Content Agent (status " + status + ")")
+    return message
+}
+
+/** Depois de GET /v1/operations/{activityId}/config: pega o transportRequestID. */
+def Message evaluateExportStatus(Message message) {
+    String state = prop(message, "CAS_STATE")
+    def config = null
+    try {
+        config = bodyJson(message)
+    } catch (Exception ignored) {
+        // a config pode não ser JSON enquanto a operação não termina
     }
-    // qualquer outro status: ainda em andamento, nada a fazer neste ciclo
+    int code = (message.getHeaders().get("CamelHttpResponseCode") ?: 0) as int
+    message.setBody("")
+    String op = prop(message, "OPERATION_ID")
+
+    if (state in csvUpper(prop(message, "CAS_FAILED_VALUES"), "FAILED,ERROR,ABORTED,CANCELLED")) {
+        String why = prop(message, "CAS_MESSAGES")
+        fail(message, "O export " + op + " falhou no Content Agent (state " + state + ")" + (why ? ": " + why : "."))
+        return message
+    }
+    if (!(state in csvUpper(prop(message, "CAS_DONE_VALUES"), "FINISHED,COMPLETED,SUCCEEDED,SUCCESS"))) {
+        return message                                  // ainda em andamento
+    }
+    def trId = (config instanceof Map && (code == 0 || code == 200)) ?
+               jsonPath(config, prop(message, "CAS_TRID_JSONPATH") ?: "transportRequestID") : null
+    if (!trId) {
+        // terminou, mas a config ainda não traz a request: tenta no próximo ciclo (o prazo do estado limita)
+        logHeader(message, "TRP_Info", prop(message, "NUMBER") + ": export " + op + " FINISHED, aguardando transportRequestID")
+        return message
+    }
+    message.setProperty("TR_ID", trId as String)
+    message.setProperty("NEXT", "START_IMPORT")
     return message
 }
 
@@ -491,6 +607,11 @@ def Message handleError(Message message) {
         // Falhou antes de ler o chamado: não há o que atualizar no ServiceNow
         throw new IllegalStateException("Erro antes de identificar o chamado: " + detail)
     }
+    String badConfig = messages.find { it.contains(CONFIG_MARKER) }
+    if (badConfig) {
+        // Configuração do iFlow incompleta: o chamado fica como está e o erro aparece no monitor.
+        throw new IllegalStateException(badConfig.substring(badConfig.indexOf(CONFIG_MARKER)))
+    }
     String notSaved = messages.find { it.contains(WRITE_MARKER) }
     if (notSaved) {
         // O ServiceNow não está gravando os campos: tentar de novo só encheria o chamado de work notes.
@@ -508,7 +629,14 @@ def Message handleError(Message message) {
     int retries = (prop(message, "RETRIES") ?: "0") as int
     int maxRetries = (prop(message, "MAX_RETRIES") ?: "5") as int
 
-    if ((isTransient || importRejected) && retries + 1 < maxRetries) {
+    if (importRejected && prop(message, "STATE") == "EXPORTING") {
+        // Etapa B: o export terminou, mas o import foi recusado (request ainda chegando na fila,
+        // ou já em import por outro ciclo). Daqui em diante acompanha pela fila do cTMS: a
+        // descrição da request começa com o número do chamado.
+        moveTo(message, "WAITING_TR", [u_cpi_tr_id: prop(message, "TR_ID")],
+               "Export concluído (request " + prop(message, "TR_ID") + "), mas o cTMS recusou o import agora: " + detail +
+               ". O import será acompanhado pela fila do nó de QAS.")
+    } else if ((isTransient || importRejected) && retries + 1 < maxRetries) {
         String what = importRejected ? "O cTMS recusou o import da request " + prop(message, "TR_ID") + "; a fila será conferida de novo"
                                      : "Erro transitório no estado " + prop(message, "STATE")
         setUpdate(message, [u_cpi_retries: (retries + 1) as String],

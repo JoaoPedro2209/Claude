@@ -99,21 +99,28 @@ class IfTrp02 extends IFlow {
                             method: "GET", credential: "{{CRED_CPI_QAS}}", requestHeaders: "Accept", throwOnFailure: false))  // C
               .process(script("evaluateDeploy"))
             .endChoice()
-            // 15.2 Etapa B
+            // 15.2 Etapa B (API do Content Agent)
             .when(when(rb, '${property.ROUTE} = \'EXPORT\''))
+              .process(http(address: '${property.CAS_RESOURCES_URL}', query: '${property.CAS_RESOURCES_QUERY}', method: "GET",
+                            credential: "{{CRED_CAS_DEV}}", requestHeaders: "Accept", throwOnFailure: true))   // G1
               .process(script("buildExportRequest"))
-              .process(http(address: '${property.CAS_EXPORT_URL}', method: "POST", credential: "{{CRED_CAS_DEV}}",
-                            requestHeaders: "Content-Type|Accept", throwOnFailure: true))                      // G
-              .process(script("handleExportResponse"))
             .endChoice()
             .when(when(rb, '${property.ROUTE} = \'CHECK_EXPORT\''))
               .process(http(address: '${property.CAS_STATUS_URL}', method: "GET", credential: "{{CRED_CAS_DEV}}",
-                            requestHeaders: "Accept", throwOnFailure: true))                                   // H
+                            requestHeaders: "Accept", throwOnFailure: true))                                   // H1
+              .process(script("captureExportStatus"))
+              .process(http(address: '${property.CAS_CONFIG_URL}', method: "GET", credential: "{{CRED_CAS_DEV}}",
+                            requestHeaders: "Accept", throwOnFailure: false))                                  // H2
               .process(script("evaluateExportStatus"))
             .endChoice()
           .end()
           // 12.4 Router "Próximo"
           .choice()
+            .when(when(rb, '${property.NEXT} = \'START_EXPORT\''))
+              .process(http(address: '${property.CAS_EXPORT_URL}', method: "POST", credential: "{{CRED_CAS_DEV}}",
+                            requestHeaders: "Content-Type|Accept", throwOnFailure: true))                      // G2
+              .process(script("handleExportResponse"))
+            .endChoice()
             .when(when(rb, '${property.NEXT} = \'START_IMPORT\''))
               .process(script("buildImportRequest"))
               .process(http(address: '${property.CTMS_IMPORT_URL}', method: "POST", credential: "{{CRED_CTMS}}",

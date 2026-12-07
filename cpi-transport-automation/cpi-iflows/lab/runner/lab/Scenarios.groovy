@@ -590,22 +590,124 @@ class Scenarios {
               ids.collect { status(it) })
     }
 
-    // ------------------------------------------------------------ Etapa B (API do Content Agent: HIPOTÉTICA)
+    // ------------------------------------------------------------ Etapa B (API do Content Agent)
 
-    void t40_etapaB_exportPorApi() {
-        setup()
-        Ctl.post("/_lab/set", ["cas.designtime_dev": [IF_Pedidos_SAP: [version: "1.0.3"]]])
+    /** Liga a Etapa B no IF_TRP_02, com os parâmetros do bloco C do guia. */
+    void etapaB(Map set = [:]) {
+        setup(set)
         f02.params.putAll([EXPORT_MODE: "API", TIMEOUT_EXPORT_MIN: "15", CAS_DEV_URL: "https://127.0.0.1:18085",
-                           CAS_EXPORT_PATH: "/lab/export", CAS_STATUS_PATH: "/lab/export/#OPERATION_ID#",
-                           CAS_EXPORT_BODY_TEMPLATE: '{"packageId":"#PACKAGE_ID#","artifactId":"#ARTIFACT_ID#","description":"#TICKET#"}',
-                           CAS_OPID_JSONPATH: "id", CAS_STATUS_JSONPATH: "status", CAS_TRID_JSONPATH: "transportRequestId",
-                           CAS_DONE_VALUES: "-", CAS_FAILED_VALUES: "-"])
-        ["TIMEOUT_EXPORT_MIN", "CAS_DEV_URL", "CAS_EXPORT_PATH", "CAS_STATUS_PATH", "CAS_EXPORT_BODY_TEMPLATE", "CAS_OPID_JSONPATH",
-         "CAS_STATUS_JSONPATH", "CAS_TRID_JSONPATH", "CAS_DONE_VALUES", "CAS_FAILED_VALUES"].each { f02.config[it] = "{{" + it + "}}" }
+                           CAS_SOURCE_NODE: "DEV", CAS_TRANSPORT_USER: "svc-cpi-transporte", CAS_CHECK_VERSION: "true"])
+        ["TIMEOUT_EXPORT_MIN", "CAS_DEV_URL", "CAS_SOURCE_NODE", "CAS_TRANSPORT_USER", "CAS_CHECK_VERSION"].each { f02.config[it] = "{{" + it + "}}" }
+    }
+    List<Map> exportPosts() { reqs("cas").findAll { it.method == "POST" } }
+
+    void t40_etapaB_caminhoFeliz() {
+        etapaB()
+        String id = ticket()
+        String number = rec(id).number
+        List<String> trail = drive(id)
+        Map r = rec(id)
+        Map st = Ctl.state()
+        check("sem clique: PENDING -> EXPORTING -> IMPORTING -> DEPLOYING -> SUCCESS",
+              trail == ["PENDING", "EXPORTING", "IMPORTING", "DEPLOYING", "SUCCESS"], trail + [r.u_cpi_message])
+        check("um único export", exportPosts().size() == 1)
+        Map body = new JsonSlurper().parseText(exportPosts()[0].body as String) as Map
+        check("export em modo TransportManagementService a partir do nó DEV", body.exportMode == "TransportManagementService" && body.sourceNode == "DEV")
+        check("export só do iFlow do chamado", (body.contentResources[0].components*.id) == ["IF_Pedidos_SAP"], body.contentResources)
+        check("descrição da request começa com o nº do chamado", (body.description as String).startsWith(number + " "), body.description)
+        check("activityId gravado no chamado", (r.u_cpi_operation_id as String).startsWith("act-"), r.u_cpi_operation_id)
+        Map tr = (st.ctms.queues["2"] as List<Map>).find { (it.id as String) == r.u_cpi_tr_id }
+        check("a request criada pelo export foi importada", tr?.status == "succeeded", tr)
+        check("iFlow STARTED em QAS na versão pedida", st.cpiqas.runtime.IF_Pedidos_SAP.Status == "STARTED" && st.cpiqas.runtime.IF_Pedidos_SAP.Version == "1.0.3")
+        check("nenhuma chamada usou a fila para procurar request", !reqs("ctms").any { it.method == "GET" && (it.path as String).endsWith("/transportRequests") })
+    }
+
+    void t41_etapaB_versaoDiferenteEmDev() {
+        etapaB(["cas.packages.Z_PEDIDOS.iflows.IF_Pedidos_SAP": "1.0.2"])
+        String id = ticket()
+        cycle()
+        check("FAILED antes de exportar, citando as duas versões", status(id) == "FAILED" && (rec(id).u_cpi_message as String).contains("1.0.2") &&
+              (rec(id).u_cpi_message as String).contains("1.0.3"), rec(id).u_cpi_message)
+        check("nenhum export disparado", exportPosts().isEmpty())
+    }
+
+    void t42_etapaB_pacoteOuIflowInexistente() {
+        etapaB()
+        String a = ticket(u_cpi_package_id: "Z_NAO_EXISTE")
+        String b = ticket(u_cpi_artifact_id: "IF_Nao_Existe")
+        cycle()
+        check("pacote inexistente: FAILED", status(a) == "FAILED" && (rec(a).u_cpi_message as String).contains("Z_NAO_EXISTE"), rec(a).u_cpi_message)
+        check("iFlow inexistente: FAILED", status(b) == "FAILED" && (rec(b).u_cpi_message as String).contains("IF_Nao_Existe"), rec(b).u_cpi_message)
+        check("nenhum export disparado", exportPosts().isEmpty())
+    }
+
+    void t43_etapaB_exportFalhaNoContentAgent() {
+        etapaB(["cas.export_result": "FAILED"])
         String id = ticket()
         List<String> trail = drive(id)
-        check("sem clique: PENDING -> EXPORTING -> IMPORTING -> DEPLOYING -> SUCCESS",
-              trail == ["PENDING", "EXPORTING", "IMPORTING", "DEPLOYING", "SUCCESS"], trail + [rec(id).u_cpi_message])
+        check("FAILED com a mensagem do Content Agent", trail[-1] == "FAILED" && (rec(id).u_cpi_message as String).contains("Destination CloudIntegration"),
+              trail + [rec(id).u_cpi_message])
+        check("nada importado", !reqs("ctms").any { it.method == "POST" })
+    }
+
+    void t44_etapaB_requestDemoraNaFila() {
+        // export termina, mas a request só aparece na fila de QAS alguns acessos depois
+        etapaB(["cas.forward_delay": 3])
+        String id = ticket()
+        List<String> trail = drive(id, 16)
+        check("recupera pela fila e chega a SUCCESS", trail[-1] == "SUCCESS" && trail.contains("WAITING_TR"), trail + [rec(id).u_cpi_message])
+        check("importada uma única vez", reqs("ctms").count { it.method == "POST" && it.status == 200 } == 1)
+    }
+
+    void t45_etapaB_configSemIdAinda() {
+        etapaB(["cas.config_delay_polls": 2])
+        String id = ticket()
+        List<String> trail = drive(id)
+        check("espera o transportRequestID e segue", trail == ["PENDING", "EXPORTING", "IMPORTING", "DEPLOYING", "SUCCESS"], trail + [rec(id).u_cpi_message])
+    }
+
+    void t46_etapaB_semScopeExport() {
+        etapaB(["xsuaa.clients.sb-cas-lab.scopes": ["Read"]])
+        String id = ticket()
+        cycle()
+        check("FAILED com HTTP 403", status(id) == "FAILED" && (rec(id).u_cpi_message as String).contains("HTTP 403"), rec(id).u_cpi_message)
+    }
+
+    void t47_etapaB_exportNuncaTermina() {
+        etapaB(["cas.export_polls": 999])
+        f02.params.TIMEOUT_EXPORT_MIN = "4"
+        String id = ticket()
+        cycle(); cycle()
+        check("continua EXPORTING dentro do prazo", status(id) == "EXPORTING", status(id))
+        rewindStage(id, 6)
+        cycle()
+        check("prazo vencido: FAILED", status(id) == "FAILED" && (rec(id).u_cpi_message as String).contains("EXPORTING"), rec(id).u_cpi_message)
+    }
+
+    void t48_etapaB_erroPassageiroNoExport() {
+        etapaB()
+        String id = ticket()
+        fault("cas", "POST", "/v1/contentResources/export", 503, 2)
+        cycle(); cycle()
+        check("continua PENDING contando tentativas", status(id) == "PENDING" && rec(id).u_cpi_retries == "2", rec(id))
+        check("depois segue até SUCCESS", drive(id)[-1] == "SUCCESS", rec(id).u_cpi_message)
+        check("um único export aceito", exportPosts().count { it.status == 200 } == 1)
+    }
+
+    void t49_etapaB_cloudIntegrationInativo() {
+        etapaB(["cas.cpi_enabled": false])
+        String id = ticket()
+        cycle()
+        check("FAILED apontando o tipo Cloud Integration", status(id) == "FAILED" && (rec(id).u_cpi_message as String).contains("Cloud Integration"), rec(id).u_cpi_message)
+    }
+
+    void t50_etapaB_parametroFaltando() {
+        etapaB()
+        f02.params.CAS_SOURCE_NODE = "-"
+        String id = ticket()
+        List<Mpl> c = cycle()
+        check("execução Failed citando CAS_SOURCE_NODE", (c.find { it.iflow == f02.name }?.error ?: "").contains("CAS_SOURCE_NODE"), c)
+        check("chamado intacto", status(id) == "PENDING")
     }
 
     // ------------------------------------------------------------ execução

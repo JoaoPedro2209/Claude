@@ -13,7 +13,7 @@ Precisa de Java 11 ou mais novo, Maven, Python 3 com `pyjwt` e `cryptography`, e
 ```bash
 cd cpi-transport-automation/cpi-iflows/lab
 pip install pyjwt cryptography      # só na primeira vez
-./run-lab.sh                        # 35 cenários x 64 combinações (cerca de 30 minutos)
+./run-lab.sh                        # 45 cenários x 64 combinações (cerca de 40 minutos)
 ./run-lab.sh extremos               # 8 combinações (cerca de 4 minutos)
 ./run-lab.sh padrao                 # 1 combinação, mostra cada falha (30 segundos)
 ./run-lab.sh padrao t13             # só os cenários com "t13" no nome
@@ -47,7 +47,7 @@ O script baixa as bibliotecas, gera um par de chaves RSA e um certificado X.509 
 | XSUAA | Client credentials das service keys; token por serviço; roles (403 quando falta) |
 | cTMS | Nós, fila por nó, import por ID com `namedUser`, recusa de request que não está importável, ação com `running` e depois `succeeded` ou `error`, status por palavra ou por código (`IN`, `RU`, `SU`) |
 | CPI QAS | Deploy devolve 202; 404 se o iFlow não está no design-time; runtime devolve 404, depois `STARTING`, depois `STARTED` ou `ERROR`; mantém o deploy antigo visível até o novo subir; responde XML sem `Accept: application/json`; CSRF opcional |
-| Content Agent | **API inventada**, só para exercitar a sequência de estados da Etapa B |
+| Content Agent | Contrato do SAP Business Accelerator Hub: `GET /v1/contentResources` (pacotes do CPI com `resourceID` e iFlows), `POST /v1/contentResources/export` (valida `exportMode`, `sourceNode`, recurso e componentes; 400/422 no formato de erro da API), `GET /v1/operations/{activityId}` (`RUNNING` → `FINISHED` ou `FAILED` com `messages`) e `/config` (`transportRequestID`). A request criada chega na fila de QAS com atraso configurável. Os exemplos da especificação são genéricos: tempos e valores reais só o tenant confirma |
 
 ### As 64 combinações
 
@@ -86,7 +86,16 @@ Seis comportamentos do tenant não ficam claros na documentação pública. Em v
 | t34 | Dois ciclos do Timer ao mesmo tempo |
 | t35 | Token do ServiceNow recusado no meio do ciclo |
 | t36 | Limite de chamados por ciclo |
-| t40 | Etapa B com a API inventada |
+| t40 | Etapa B, caminho feliz sem clique: um export, só o iFlow do chamado, descrição com o nº do chamado, request importada e iFlow `STARTED` |
+| t41, t42 | Versão em DEV diferente da do chamado; pacote ou iFlow inexistente: `FAILED` sem exportar |
+| t43 | Export que falha no Content Agent: `FAILED` com o texto de `messages` |
+| t44 | Request demora a chegar na fila de QAS: o chamado passa por `WAITING_TR` e se recupera pela fila |
+| t45 | `FINISHED` com a config ainda sem `transportRequestID`: espera e segue |
+| t46 | Key sem o scope `export`: `FAILED` com HTTP 403 |
+| t47 | Export que nunca termina: `FAILED` no prazo de `EXPORTING` |
+| t48 | Erro passageiro no export: tentativas e depois `SUCCESS`, com um único export aceito |
+| t49 | Tipo Cloud Integration inativo no Content Agent |
+| t50 | Parâmetro obrigatório da Etapa B vazio: falha no monitor e o chamado não muda |
 
 Em todos os cenários também se confere: o header `X-Trp-Snow-Token` nunca sai do CPI, o token do ServiceNow nunca vai para outro sistema, e nenhum token ou segredo aparece no chamado ou no monitor.
 

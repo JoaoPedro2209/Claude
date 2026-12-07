@@ -6,13 +6,18 @@ Este guia implementa, dentro do SAP Integration Suite (CPI), a arquitetura descr
 
 Siga os passos na ordem. Cada passo diz o que criar, onde clicar, o que preencher e como conferir antes de ir para o próximo.
 
+> **O que mudou na versão 2.1 (dezembro de 2026)**
+>
+> - **A Etapa B é o caminho do projeto:** o dev só abre o chamado, e o CPI gera a transport request pela API do Content Agent. O contrato da API foi lido no SAP Business Accelerator Hub (seção 15) e os scripts foram ajustados a ele. A Etapa A fica como contingência.
+> - Laboratório ampliado para 45 cenários (10 da Etapa B) e 114 verificações unitárias.
+>
 > **O que mudou na versão 2.0 (revisão completa da 1.0)**
 >
 > - **Roteiro em duas etapas.** Etapa A funciona **hoje, com a sua rota de transporte atual** (o dev ainda clica em Transport). Etapa B liga o export automático depois da migração para o Content Agent.
 > - **iFlows mais simples de montar.** O script decide a rota e os roteadores só comparam um valor. Saíram os subprocessos locais e 6 passos. A lista de parâmetros obrigatórios caiu para poucos itens; o resto tem padrão no script.
 > - **Correções nos scripts.** Troca da API `getApi` (descontinuada pela SAP) por `getService`; a checagem do deploy agora confere a **data do deploy** e avisa quando a versão que subiu é diferente da pedida; os status do cTMS aceitam palavra ou código curto; a busca no ServiceNow é montada e codificada pelo script.
 > - **Passos novos:** folha de valores, testes das APIs antes de construir, pedido pronto para o time do ServiceNow, iFlow de teste de conexão, e uma tabela de problemas comuns.
-> - O procedimento foi executado num laboratório ([`lab/`](lab/README.md)): os cinco iFlows montados sobre o Apache Camel 3.14 (o motor do Cloud Integration), com os scripts reais, falando HTTP com simuladores de ServiceNow, cTMS e CPI QAS. São 35 cenários em 64 combinações de comportamento do tenant, mais 100 verificações unitárias dos scripts (Groovy 2.4 e 4). O laboratório achou 6 pontos fracos, já corrigidos nesta versão (seção 14.1).
+> - O procedimento foi executado num laboratório ([`lab/`](lab/README.md)): os cinco iFlows montados sobre o Apache Camel 3.14 (o motor do Cloud Integration), com os scripts reais, falando HTTP com simuladores de ServiceNow, cTMS e CPI QAS. São 45 cenários em 64 combinações de comportamento do tenant, mais 114 verificações unitárias dos scripts (Groovy 2.4 e 4). O laboratório achou 6 pontos fracos, já corrigidos nesta versão (seção 14.1).
 > - **Os iFlows ainda não rodaram em nenhum tenant SAP nem contra um ServiceNow de verdade**: a primeira execução real é a sua. O laboratório diminui o risco, não substitui esse teste.
 
 ---
@@ -94,15 +99,17 @@ Regras que valem para todos:
 
 ### 2.1 Duas etapas
 
-| | Etapa A — agora | Etapa B — depois |
+O objetivo do projeto é a **Etapa B**: o dev só abre o chamado. A Etapa A existe porque funciona com a rota de hoje, sem migração, e porque é a contingência se a API do Content Agent tiver problema.
+
+| | Etapa A — contingência | Etapa B — o caminho do projeto |
 | --- | --- | --- |
 | Rota de transporte | A **atual** (modo Transport Management Service) | Content Agent + cTMS (ver [`../MIGRACAO-CPI.md`](../MIGRACAO-CPI.md)) |
 | Quem gera a request | O dev clica em **Transport** e escreve o nº do chamado na descrição | O CPI, pela API de export do Content Agent |
 | Parâmetro | `EXPORT_MODE = MANUAL_TR` | `EXPORT_MODE = API` |
 | O que o CPI automatiza | Achar a request do chamado, importar só ela, deploy, checagem e retorno ao chamado | Tudo, sem clique |
-| Depende de | Nada além deste guia | Migração concluída e API de export confirmada (seção 18) |
+| Depende de | Nada além deste guia | Migração para o Content Agent e uma instância `application` com o scope `export` (seção 15) |
 
-Faça a Etapa A inteira primeiro. Ela já entrega valor, valida toda a integração com o ServiceNow e o cTMS, e a Etapa B só acrescenta duas rotas num iFlow.
+Ordem recomendada: monte os Passos 1 a 10 (servem às duas etapas), faça a migração do `MIGRACAO-CPI.md` e a preparação da seção 15, e só então rode os testes do Passo 11 já com `EXPORT_MODE = API`. Se a migração atrasar, ligue a Etapa A no meio do caminho: é só o parâmetro.
 
 ### 2.2 Checklist geral
 
@@ -117,7 +124,7 @@ Faça a Etapa A inteira primeiro. Ela já entrega valor, valida toda a integraç
 - [ ] **Passo 9** — `IF_TRP_02_AdvanceTicket` no ar
 - [ ] **Passo 10** — `IF_TRP_01_Orchestrator` no ar, ainda desligado
 - [ ] **Passo 11** — Testes ponta a ponta aprovados; orquestrador ligado
-- [ ] **Etapa B** — depois da migração
+- [ ] **Etapa B** — migração concluída, instância `application` criada, teste de bancada da seção 15.2 feito, `EXPORT_MODE = API`
 
 ### 2.3 Quem faz o quê
 
@@ -998,7 +1005,7 @@ Aprovados os testes 1 a 7: `TIMEOUT_WAITING_TR_MIN` de volta para `60`, log em *
 
 ### 14.1 O que o laboratório já provou (e o que ele não prova)
 
-Os oito testes acima, e mais 27, já foram executados no laboratório da pasta [`lab/`](lab/README.md). Para repetir: `cd lab && ./run-lab.sh` (precisa de Java, Maven, Python 3 e openssl).
+Os oito testes acima, e mais 37 (10 deles da Etapa B), já foram executados no laboratório da pasta [`lab/`](lab/README.md). Para repetir: `cd lab && ./run-lab.sh` (precisa de Java, Maven, Python 3 e openssl).
 
 **Como é o laboratório:** os cinco iFlows são montados passo a passo como nas tabelas deste guia, sobre o Apache Camel 3.14, e executam os arquivos de `scripts/` sem alteração. As chamadas HTTP são de verdade, contra simuladores que reproduzem as regras que mais derrubam integrações: o ServiceNow confere a assinatura RS256 do JWT com o certificado X.509, o `kid`, `aud`, `iss`, `sub`, validade e `jti` repetido; ignora em silêncio campo sem coluna ou sem permissão; ignora filtro inválido e devolve a tabela inteira. O cTMS tem fila, import por ID e ação. O CPI QAS devolve 404 logo após o deploy, depois `STARTING`, depois `STARTED` ou `ERROR`.
 
@@ -1015,21 +1022,67 @@ Os oito testes acima, e mais 27, já foram executados no laboratório da pasta [
 | 5 | Dois ciclos do Timer ao mesmo tempo: o segundo recebia "request não importável" do cTMS e marcava `FAILED` | Import recusado vira nova conferência da fila no ciclo seguinte (até `MAX_RETRIES`) |
 | 6 | Sem o header `CamelHttpResponseCode`, a consulta do runtime marcava `FAILED` | O resultado é deduzido pelo corpo da resposta |
 
-**O que o laboratório não prova:** que os simuladores se comportam como os sistemas reais em tudo. Os nomes de campos e status da API do cTMS, o comportamento do ServiceNow do banco (servidor de autorização, ACLs, Flow) e as telas do editor do CPI continuam sendo confirmados só no seu ambiente: Passo 2, Passo 8 e os testes da tabela acima. A Etapa B foi exercitada com uma API de export inventada, só para validar a sequência de estados.
+**O que o laboratório não prova:** que os simuladores se comportam como os sistemas reais em tudo. Os nomes de campos e status da API do cTMS, o comportamento do ServiceNow do banco (servidor de autorização, ACLs, Flow) e as telas do editor do CPI continuam sendo confirmados só no seu ambiente: Passo 2, Passo 8 e os testes da tabela acima. O simulador do Content Agent segue os exemplos da especificação do api.sap.com; o comportamento real (valores de `state`, tempo até o `transportRequestID` aparecer, export de um único iFlow) só o teste de bancada da seção 15.2 confirma.
 
 ---
 
 ## 15. Etapa B — Ligar o export por API
 
-Só depois de: (1) migração para o Content Agent concluída ([`../MIGRACAO-CPI.md`](../MIGRACAO-CPI.md)); (2) API de export do Content Agent confirmada e testada à mão (seção 18, ponto 1).
+Pré-requisito: migração para o Content Agent concluída ([`../MIGRACAO-CPI.md`](../MIGRACAO-CPI.md)), ou pelo menos o subaccount DEV já com as destinations do Content Agent e o tipo **Cloud Integration** ativo.
 
-### 15.1 Preparação
+### 15.1 A API (SAP Business Accelerator Hub → "SAP Content Agent Service")
 
-1. A documentação oficial do Content Agent ("Consuming APIs" e "Create Instance") diz que as APIs só existem no plano **`application`**, com a role **Export**. A sua instância `Content_Agent` é `standard`: ela atende a tela e o botão Transport, não a API. Crie uma instância do Content Agent no plano `application` com a role `Export`, no subaccount de onde o conteúdo sai (DEV), e nela a service key `key-cas-dev-trp`. As destinations `CloudIntegration` e `TransportManagementService` precisam existir nesse mesmo subaccount.
-2. No CPI de orquestração: crie a credencial **OAuth2 Client Credentials** `TRP_CAS_DEV` com o token URL, client ID e secret dessa key.
-3. Se a migração criou um nó de QAS novo (`QAS_CAS`), pegue o ID dele (Teste 1 do Passo 2).
+Lida em dezembro de 2026, com login, no api.sap.com. Todas pedem o scope **`export`**, que só existe numa instância do plano **`application`**.
 
-### 15.2 Mudanças no `IF_TRP_02`
+| # | Chamada | Para quê | O que o script usa |
+| --- | --- | --- | --- |
+| 1 | `GET /v1/contentResources` | Lista o conteúdo do subaccount: cada pacote do CPI com `resourceID`, `type = CloudIntegration`, `subType = IntegrationPackage`, `id` e a lista `components` (iFlows com `id` e `version`) | Acha o pacote do chamado, acha o iFlow dentro dele e confere a versão em DEV |
+| 2 | `POST /v1/contentResources/export` | Exporta como MTA para download **ou direto para o cTMS** | Corpo abaixo. A resposta traz `activityId` e `state` |
+| 3 | `GET /v1/operations/{activityId}` | Andamento: `state` (o exemplo mostra `FINISHED`), `progress` e `messages` | Espera `FINISHED`; em falha, grava o texto de `messages` no chamado |
+| 4 | `GET /v1/operations/{activityId}/config` | Configuração da operação: **`transportRequestID`**, `transportRequestURL`, `trStatus` | Pega o ID da request e segue para o import por ID no cTMS |
+
+Corpo que o CPI envia no passo 2 (montado pelo script `buildExportRequest`):
+
+```json
+{
+  "exportMode": "TransportManagementService",
+  "requestor": "Transporte automatico CPI",
+  "sourceNode": "DEV",
+  "description": "RITM0012345 - IF_Pedidos_SAP 1.0.3",
+  "transportUser": "svc-cpi-transporte",
+  "contentResources": [{
+    "resourceID": "<resourceID devolvido no passo 1>",
+    "name": "Z_PEDIDOS",
+    "type": "CloudIntegration",
+    "subType": "IntegrationPackage",
+    "id": "Z_PEDIDOS",
+    "version": "<versão do pacote>",
+    "components": [{ "id": "IF_Pedidos_SAP", "name": "IF_Pedidos_SAP", "type": "iflow", "version": "1.0.3", "isExportable": true }]
+  }]
+}
+```
+
+Três decisões que vêm daí:
+
+- **Só o iFlow do chamado** vai em `components` (um iFlow por execução, como combinado).
+- **A descrição começa com o número do chamado.** Se o import precisar ser acompanhado pela fila (seção 15.5), o script acha a request por esse número.
+- **A versão é conferida antes de exportar.** O Content Agent exporta o que está em DEV. Se a versão do iFlow em DEV não for a do chamado, o chamado vai para `FAILED` sem exportar nada. Para desligar a conferência: `CAS_CHECK_VERSION = false`.
+
+**O que ainda não foi visto funcionando:** os exemplos da especificação são genéricos. Faltam confirmar, no teste de bancada da 15.2, os outros valores de `state` além de `FINISHED`, se o `transportRequestID` aparece na config assim que a operação termina, e se o export de um pacote com só um iFlow em `components` é aceito. O script tolera as duas primeiras dúvidas (espera o ID aparecer; os valores de `state` são parâmetros) e a terceira aparece na hora.
+
+### 15.2 Preparação e teste de bancada
+
+1. No subaccount **DEV**: crie uma instância do **Content Agent Service**, plano **`application`**, com a role **`Export`** (nome sugerido `cas-app-dev`), e nela a service key `key-cas-dev-trp`. A instância `Content_Agent` que existe hoje é `standard` e não dá acesso à API. As destinations `CloudIntegration` e `TransportManagementService` precisam existir nesse mesmo subaccount, apontando o `sourceSystemId` para o nó DEV da rota.
+2. No CPI de orquestração: crie a credencial **OAuth2 Client Credentials** `TRP_CAS_DEV` com o token URL (`<uaa.url>/oauth/token`), o client ID e o secret dessa key.
+3. **Teste de bancada** (Postman, PowerShell ou o **Try Out** do api.sap.com com a key acima), antes de mexer no iFlow:
+   1. `GET {CAS_DEV_URL}/v1/contentResources`: o pacote de teste aparece com `type = CloudIntegration`? Anote o `resourceID` e a `version` do iFlow.
+   2. `POST {CAS_DEV_URL}/v1/contentResources/export` com o corpo da 15.1, descrição `TESTE-API`.
+   3. `GET /v1/operations/{activityId}` até `state` mudar. Anote todos os valores que aparecerem.
+   4. `GET /v1/operations/{activityId}/config`: anote o `transportRequestID`.
+   5. No cTMS, a request com a descrição `TESTE-API` está na fila do nó de QAS, com o mesmo ID?
+4. Me mande as respostas (sem tokens). Se algum nome ou valor diferir, ajusto o script e o laboratório.
+
+### 15.3 Mudanças no `IF_TRP_02`
 
 **No Content Modifier "Config"**, acrescente as propriedades do bloco C (seção 19.3).
 
@@ -1037,22 +1090,49 @@ Só depois de: (1) migração para o Content Agent concluída ([`../MIGRACAO-CPI
 
 | Nome da rota | Condition Expression | Passos da rota |
 | --- | --- | --- |
-| Exportar | `${property.ROUTE} = 'EXPORT'` | Script `buildExportRequest` → Request Reply **G** → Script `handleExportResponse` |
-| Export pronto? | `${property.ROUTE} = 'CHECK_EXPORT'` | Request Reply **H** → Script `evaluateExportStatus` |
+| Exportar | `${property.ROUTE} = 'EXPORT'` | Request Reply **G1** → Script `buildExportRequest` |
+| Export pronto? | `${property.ROUTE} = 'CHECK_EXPORT'` | Request Reply **H1** → Script `captureExportStatus` → Request Reply **H2** → Script `evaluateExportStatus` |
 
-| Ref. | Receiver | Address | Method | Credential Name | Request Headers | Throw Exception on Failure |
-| --- | --- | --- | --- | --- | --- | --- |
-| G | `CAS_Export` | `${property.CAS_EXPORT_URL}` | POST | `{{CRED_CAS_DEV}}` | `Content-Type\|Accept` | Marcado |
-| H | `CAS_Status` | `${property.CAS_STATUS_URL}` | GET | `{{CRED_CAS_DEV}}` | `Accept` | Marcado |
+**No Router "Próximo"**, acrescente uma rota antes das outras:
 
-### 15.3 Virada
+| Nome da rota | Condition Expression | Passos da rota |
+| --- | --- | --- |
+| Iniciar export | `${property.NEXT} = 'START_EXPORT'` | Request Reply **G2** → Script `handleExportResponse` |
 
-1. **Configure**: preencha o bloco C, `EXPORT_MODE = API`, `CTMS_QAS_NODE_ID` = nó novo, `TIMEOUT_EXPORT_MIN = 15`.
+| Ref. | Receiver | Address | Query | Method | Credential Name | Request Headers | Throw Exception on Failure |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| G1 | `CAS_Resources` | `${property.CAS_RESOURCES_URL}` | `${property.CAS_RESOURCES_QUERY}` | GET | `{{CRED_CAS_DEV}}` | `Accept` | Marcado |
+| G2 | `CAS_Export` | `${property.CAS_EXPORT_URL}` | — | POST | `{{CRED_CAS_DEV}}` | `Content-Type\|Accept` | Marcado |
+| H1 | `CAS_Status` | `${property.CAS_STATUS_URL}` | — | GET | `{{CRED_CAS_DEV}}` | `Accept` | Marcado |
+| H2 | `CAS_Config` | `${property.CAS_CONFIG_URL}` | — | GET | `{{CRED_CAS_DEV}}` | `Accept` | **Desmarcado** |
+
+A chamada H2 fica desmarcada porque a config pode não existir enquanto o export não termina; o script trata isso esperando o próximo ciclo.
+
+### 15.4 Virada
+
+1. **Configure**: preencha o bloco C, `EXPORT_MODE = API`, `CTMS_QAS_NODE_ID` = nó de QAS da rota nova, `TIMEOUT_EXPORT_MIN = 15`.
 2. **Deploy**.
-3. Teste com um chamado **sem** clicar em Transport: `PENDING` → `EXPORTING` → `IMPORTING` → `DEPLOYING` → `SUCCESS`.
-4. Atualize o texto de ajuda do item de catálogo: o dev só abre o chamado.
+3. Teste com um chamado **sem** clicar em Transport: `PENDING` → `EXPORTING` → `IMPORTING` → `DEPLOYING` → `SUCCESS`. Rode também os testes do Passo 11 que não dependem do clique (2, 3, 5, 6, 7 e 8).
+4. Teste a conferência de versão: abra um chamado pedindo uma versão que não é a salva em DEV. Esperado: `FAILED` com as duas versões na mensagem, sem export.
+5. Atualize o texto de ajuda do item de catálogo: o dev só abre o chamado, com o ID do pacote, do iFlow e a versão **já salva** em DEV.
 
 Para voltar à Etapa A a qualquer momento: `EXPORT_MODE = MANUAL_TR` e **Deploy**.
+
+### 15.5 Como a Etapa B se comporta nos erros
+
+| Situação | O que acontece |
+| --- | --- |
+| Pacote ou iFlow não aparece no Content Agent | `FAILED` antes de exportar, com o ID que faltou |
+| Tipo Cloud Integration inativo no Content Agent (lista vazia) | `FAILED` apontando o tipo Cloud Integration |
+| Versão em DEV diferente da do chamado | `FAILED` antes de exportar, com as duas versões |
+| Export termina em falha | `FAILED` com o texto de `messages` do Content Agent |
+| Export não termina no prazo (`TIMEOUT_EXPORT_MIN`) | `FAILED` com "Prazo do estado EXPORTING vencido" |
+| `FINISHED`, mas a config ainda sem `transportRequestID` | Espera o próximo ciclo |
+| Request ainda não chegou na fila de QAS quando o import é pedido | O chamado vai para `WAITING_TR` e o CPI acompanha pela fila (acha a request pelo número do chamado na descrição) até importar |
+| Erro passageiro (5xx, timeout) no export | Conta tentativas e tenta de novo, até `MAX_RETRIES` |
+| `CAS_DEV_URL` ou `CAS_SOURCE_NODE` vazios | A execução falha no monitor (`[TRP-CONFIG]`) e o chamado **não** muda |
+
+Todos esses casos rodam no laboratório (cenários t40 a t50).
 
 ---
 
@@ -1143,7 +1223,7 @@ Comece sempre pelo **texto do erro**: no chamado (`u_cpi_message` e work notes) 
 
 | # | Ponto | Impacto | Como confirmar |
 | --- | --- | --- | --- |
-| 1 | API de export do Content Agent: caminho, corpo, status e onde vem o ID da request. Já confirmado na documentação: as APIs só existem no plano `application` com a role `Export` (15.1). Falta o contrato da API, que fica atrás de login no api.sap.com | Só a Etapa B. Parâmetros do bloco C | Com o seu login: api.sap.com → "Content Agent Service" → especificação da API |
+| 1 | API de export do Content Agent. **Contrato lido no api.sap.com** (15.1). Falta ver funcionando: outros valores de `state`, momento em que o `transportRequestID` aparece, export de um único iFlow do pacote | Etapa B | Teste de bancada da 15.2 |
 | 2 | Caminhos e campos da API v2 do cTMS (fila, import por ID, ação) | Etapa A. O script usa os caminhos padrão | Passo 2 deste guia. Se diferir, bloco B |
 | 3 | Servidor de autorização do ServiceNow (o próprio ServiceNow ou o IdP corporativo), nome do parâmetro (`assertion` ou `client_assertion`) e escopo | Parâmetros do `IF_TRP_03` | Time do ServiceNow / Hub de Arquitetura |
 | 4 | Keystore do CPI aceito como cofre da chave, ou HSM obrigatório | Se HSM: a assinatura do JWT sai do script e vira uma chamada ao HSM | Segurança da Informação |
@@ -1153,7 +1233,7 @@ Comece sempre pelo **texto do erro**: no chamado (`u_cpi_message` e work notes) 
 | 8 | Repasse do header `X-Trp-Snow-Token` pelo ProcessDirect | Todos. Já prevenido com Allowed Header(s). O laboratório rodou com e sem repasse de propriedades e de headers: funciona nos dois | Passo 8 |
 | 9 | Deploy por API sem token CSRF com OAuth | Passo 9. Alternativa na seção 16.4 | Teste 6 do Passo 2 |
 
-O que **não** foi testado: a montagem dos iFlows num tenant SAP real e as chamadas reais ao ServiceNow, ao cTMS e ao CPI QAS. O que **foi** testado: os scripts com 100 verificações unitárias (Groovy 2.4 e 4) e o procedimento inteiro no laboratório da seção 14.1 (35 cenários em 64 combinações de comportamento do tenant, sobre o Apache Camel 3.14, com HTTP e JWT de verdade contra simuladores).
+O que **não** foi testado: a montagem dos iFlows num tenant SAP real e as chamadas reais ao ServiceNow, ao cTMS e ao CPI QAS. O que **foi** testado: os scripts com 114 verificações unitárias (Groovy 2.4 e 4) e o procedimento inteiro no laboratório da seção 14.1 (45 cenários em 64 combinações de comportamento do tenant, sobre o Apache Camel 3.14, com HTTP e JWT de verdade contra simuladores).
 
 ---
 
@@ -1211,21 +1291,30 @@ As comparações de valores não diferenciam maiúsculas de minúsculas. Os cami
 
 ### 19.3 Bloco C — Etapa B (Content Agent)
 
-Os exemplos são provisórios: troque pelos valores da documentação oficial (seção 18, ponto 1).
-
-| Parâmetro | Exemplo provisório | O que é |
+| Parâmetro | Valor | O que é |
 | --- | --- | --- |
-| `CAS_DEV_URL` | URL da `key-cas-dev-trp` | Base da API do Content Agent |
-| `CAS_EXPORT_PATH` | `/CONFIRMAR/export` | Caminho do POST que cria o export |
-| `CAS_EXPORT_BODY_TEMPLATE` | `{"contentType":"CloudIntegration","resources":[{"id":"#PACKAGE_ID#"}],"description":"#TICKET#"}` | Corpo do POST. Marcadores: `#PACKAGE_ID#`, `#ARTIFACT_ID#`, `#VERSION#`, `#TICKET#` |
-| `CAS_OPID_JSONPATH` | `id` | Onde vem o ID da operação na resposta |
-| `CAS_STATUS_PATH` | `/CONFIRMAR/export/#OPERATION_ID#` | Caminho do GET de status |
-| `CAS_STATUS_JSONPATH` | `status` | Campo de status |
-| `CAS_DONE_VALUES` | `COMPLETED,SUCCEEDED,SUCCESS` | Valores de sucesso |
-| `CAS_FAILED_VALUES` | `FAILED,ERROR` | Valores de falha |
-| `CAS_TRID_JSONPATH` | `transportRequest.id` | Onde vem o ID da transport request |
+| `CAS_DEV_URL` | Campo `url` da `key-cas-dev-trp` (sem `/` no fim) | Base da API do Content Agent de DEV. **Obrigatório** |
+| `CAS_SOURCE_NODE` | Nome do nó de origem no cTMS, ex.: `DEV` | Vai em `sourceNode`. **Obrigatório** |
+| `CAS_TRANSPORT_USER` | Usuário técnico, ou `-` | Vai em `transportUser` (autor da request no cTMS) |
+| `CAS_CHECK_VERSION` | `true` | Confere a versão do iFlow em DEV antes de exportar |
 | `TIMEOUT_EXPORT_MIN` | `15` | Prazo do estado `EXPORTING` |
-| `CRED_CAS_DEV` | `TRP_CAS_DEV` | Credencial das chamadas G e H |
+| `CRED_CAS_DEV` | `TRP_CAS_DEV` | Credencial das chamadas G1, G2, H1 e H2 |
+
+Opcionais (só crie se o teste de bancada mostrar algo diferente do padrão):
+
+| Parâmetro | Padrão no script |
+| --- | --- |
+| `CAS_RESOURCES_PATH` | `/v1/contentResources` |
+| `CAS_RESOURCES_QUERY` | vazio (sem filtro) |
+| `CAS_EXPORT_PATH` | `/v1/contentResources/export` |
+| `CAS_STATUS_PATH` | `/v1/operations/#OPERATION_ID#` |
+| `CAS_CONFIG_PATH` | `/v1/operations/#OPERATION_ID#/config` |
+| `CAS_EXPORT_MODE` | `TransportManagementService` |
+| `CAS_OPID_JSONPATH` | `activityId` |
+| `CAS_STATUS_JSONPATH` | `state` |
+| `CAS_TRID_JSONPATH` | `transportRequestID` |
+| `CAS_DONE_VALUES` | `FINISHED,COMPLETED,SUCCEEDED,SUCCESS` |
+| `CAS_FAILED_VALUES` | `FAILED,ERROR,ABORTED,CANCELLED` |
 
 ---
 
@@ -1364,9 +1453,12 @@ def Message lineToRequest(Message message) {
  *   prepare               -> lê o chamado, decide a rota (propriedade ROUTE) e já resolve
  *                            os casos que não precisam de chamada HTTP (prazo vencido,
  *                            campos inválidos, contingência PENDING -> WAITING_TR)
- *   buildExportRequest    -> corpo do POST de export no Content Agent
- *   handleExportResponse  -> PENDING -> EXPORTING
- *   evaluateExportStatus  -> export concluído? define NEXT = START_IMPORT
+ *   buildExportRequest    -> acha o pacote e o iFlow em GET /v1/contentResources, confere a
+ *                            versão e monta o corpo do POST /v1/contentResources/export
+ *   handleExportResponse  -> PENDING -> EXPORTING (grava o activityId)
+ *   captureExportStatus   -> guarda o state de GET /v1/operations/{activityId}
+ *   evaluateExportStatus  -> com GET /v1/operations/{activityId}/config: export concluído e
+ *                            transportRequestID presente? define NEXT = START_IMPORT
  *   findTrByTicket        -> contingência: acha na fila a request com o nº do chamado
  *   buildImportRequest    -> corpo do POST de import por ID no cTMS
  *   handleImportResponse  -> -> IMPORTING (grava ID da request e da ação)
@@ -1380,8 +1472,8 @@ def Message lineToRequest(Message message) {
  * Valores de ROUTE: EXPORT, CHECK_EXPORT, CHECK_QUEUE, CHECK_IMPORT, CHECK_DEPLOY, DONE
  * Valores de NEXT : START_IMPORT, START_DEPLOY ou vazio
  *
- * Os endpoints do Content Agent e do cTMS vêm de parâmetros externalizados,
- * porque precisam ser confirmados no tenant (ver IMPLEMENTACAO-CPI.md).
+ * API do Content Agent (SAP Business Accelerator Hub, "SAP Content Agent Service"), plano
+ * application com o scope export. Os caminhos têm padrão e podem ser trocados por parâmetro.
  */
 import com.sap.gateway.ip.core.customdev.util.Message
 import groovy.json.JsonOutput
@@ -1398,8 +1490,15 @@ import java.text.SimpleDateFormat
 @Field static final String DEFAULT_QUEUE_PATH = "/v2/nodes/#NODE_ID#/transportRequests"
 @Field static final String DEFAULT_IMPORT_PATH = "/v2/nodes/#NODE_ID#/transportRequests/import"
 @Field static final String DEFAULT_ACTION_PATH = "/v2/actions/#ACTION_ID#"
+/** Caminhos padrão da API do Content Agent. */
+@Field static final String DEFAULT_CAS_RESOURCES_PATH = "/v1/contentResources"
+@Field static final String DEFAULT_CAS_EXPORT_PATH = "/v1/contentResources/export"
+@Field static final String DEFAULT_CAS_STATUS_PATH = "/v1/operations/#OPERATION_ID#"
+@Field static final String DEFAULT_CAS_CONFIG_PATH = "/v1/operations/#OPERATION_ID#/config"
 /** Marca do erro "o ServiceNow não gravou" lançado pelo IF_TRP_04 (TRP_04_SnowUpdate.groovy). */
 @Field static final String WRITE_MARKER = "[TRP-GRAVACAO]"
+/** Marca de erro de configuração do iFlow: não é culpa do chamado, então ele não vai para FAILED. */
+@Field static final String CONFIG_MARKER = "[TRP-CONFIG]"
 /** Respostas do cTMS ao import que podem ser só corrida entre dois ciclos (request já em import). */
 @Field static final List<Integer> IMPORT_REJECTED_HTTP = [400, 404, 409, 412, 422, 423]
 
@@ -1546,14 +1645,18 @@ def Message prepare(Message message) {
     // Configuração mínima (só cobra quando há algo a fazer)
     if (active) {
         ["CTMS_URI", "CTMS_QAS_NODE_ID"].each { k ->
-            if (!prop(message, k)) throw new IllegalStateException("Parâmetro " + k + " vazio no IF_TRP_02")
+            if (!prop(message, k)) throw new IllegalStateException(CONFIG_MARKER + " Parâmetro " + k + " vazio no IF_TRP_02")
         }
     }
 
     // URLs resolvidas (endpoints configuráveis, com padrão quando o parâmetro não existe)
     String base = prop(message, "CTMS_URI")
-    message.setProperty("CAS_EXPORT_URL", prop(message, "CAS_DEV_URL") + fill(prop(message, "CAS_EXPORT_PATH"), message))
-    message.setProperty("CAS_STATUS_URL", prop(message, "CAS_DEV_URL") + fill(prop(message, "CAS_STATUS_PATH"), message))
+    String cas = prop(message, "CAS_DEV_URL").replaceAll('/+$', '')
+    message.setProperty("CAS_RESOURCES_URL", cas + fill(prop(message, "CAS_RESOURCES_PATH") ?: DEFAULT_CAS_RESOURCES_PATH, message))
+    message.setProperty("CAS_RESOURCES_QUERY", prop(message, "CAS_RESOURCES_QUERY"))
+    message.setProperty("CAS_EXPORT_URL", cas + fill(prop(message, "CAS_EXPORT_PATH") ?: DEFAULT_CAS_EXPORT_PATH, message))
+    message.setProperty("CAS_STATUS_URL", cas + fill(prop(message, "CAS_STATUS_PATH") ?: DEFAULT_CAS_STATUS_PATH, message))
+    message.setProperty("CAS_CONFIG_URL", cas + fill(prop(message, "CAS_CONFIG_PATH") ?: DEFAULT_CAS_CONFIG_PATH, message))
     message.setProperty("CTMS_QUEUE_URL", base + fill(prop(message, "CTMS_QUEUE_PATH") ?: DEFAULT_QUEUE_PATH, message))
     message.setProperty("CTMS_ACTION_URL", base + fill(prop(message, "CTMS_ACTION_PATH") ?: DEFAULT_ACTION_PATH, message))
 
@@ -1584,6 +1687,9 @@ def Message prepare(Message message) {
             fail(message, "Campos inválidos no chamado: " + errors.join("; "))
             message.setProperty("ROUTE", "DONE")
         } else if (prop(message, "EXPORT_MODE").toUpperCase() == "API") {
+            ["CAS_DEV_URL", "CAS_SOURCE_NODE"].each { k ->
+                if (!prop(message, k)) throw new IllegalStateException(CONFIG_MARKER + " Parâmetro " + k + " vazio no IF_TRP_02 (EXPORT_MODE = API)")
+            }
             message.setProperty("ROUTE", "EXPORT")
         } else {
             moveTo(message, "WAITING_TR", [:],
@@ -1607,40 +1713,139 @@ def Message prepare(Message message) {
 
 // ---------------------------------------------------------------- export (Content Agent)
 
+/** Lista de recursos do Content Agent: aceita {"contentResources":[...]} ou a lista pura. */
+List casResources(Object body) {
+    if (body instanceof List) return body
+    if (body instanceof Map) return ((body.contentResources ?: body.value ?: body.results ?: []) as List)
+    return []
+}
+
+/** Versão do iFlow como o Content Agent devolve ("1.0.3", "1.0.3-draft"...): só os números. */
+String plainVersion(Object v) {
+    def m = ((v ?: "") as String) =~ /^(\d+(?:\.\d+)*)/
+    return m.find() ? m.group(1) : ""
+}
+
+/**
+ * Depois de GET /v1/contentResources: acha o pacote (type CloudIntegration, subType
+ * IntegrationPackage, id = pacote do chamado) e, dentro dele, o iFlow do chamado.
+ * Confere a versão do iFlow em DEV e monta o corpo do export com SÓ esse iFlow.
+ */
 def Message buildExportRequest(Message message) {
+    List list = casResources(bodyJson(message))
+    String pkg = prop(message, "PACKAGE_ID")
+    String art = prop(message, "ARTIFACT_ID")
+    String wanted = prop(message, "VERSION")
+    message.setBody("")
+
+    def resource = list.find { r ->
+        ((r.type ?: "") as String).equalsIgnoreCase("CloudIntegration") &&
+        (!r.subType || (r.subType as String).equalsIgnoreCase("IntegrationPackage")) &&
+        (r.id as String) == pkg
+    }
+    if (!resource) {
+        fail(message, "O pacote " + pkg + " não aparece no Content Agent de DEV (GET /v1/contentResources). " +
+                      "Confira o ID técnico do pacote e se o tipo Cloud Integration está ativo no Content Agent.")
+        return message
+    }
+    def component = ((resource.components ?: []) as List).find { c -> (c.id as String) == art }
+    if (!component) {
+        fail(message, "O iFlow " + art + " não aparece dentro do pacote " + pkg + " no Content Agent de DEV.")
+        return message
+    }
+    def exportable = component.exportable ?: component.isExportable
+    if (exportable != null && (exportable as String).equalsIgnoreCase("false")) {
+        fail(message, "O Content Agent marca o iFlow " + art + " como não exportável.")
+        return message
+    }
+    String devVersion = plainVersion(component.version)
+    boolean checkVersion = (prop(message, "CAS_CHECK_VERSION") ?: "true").equalsIgnoreCase("true")
+    if (checkVersion && wanted != "active" && devVersion && devVersion != wanted) {
+        fail(message, "O iFlow " + art + " está na versão " + component.version + " em DEV, mas o chamado pede " + wanted +
+                      ". Salve a versão " + wanted + " em DEV (Save as version) ou abra o chamado com a versão certa.")
+        return message
+    }
+
+    Map comp = [id: component.id, name: component.name ?: component.id, type: component.type ?: "iflow",
+                version: component.version ?: wanted, isExportable: true]
+    Map res = [resourceID: resource.resourceID, name: resource.name ?: resource.id, type: resource.type,
+               subType: resource.subType ?: "IntegrationPackage", id: resource.id, version: resource.version,
+               components: [comp]].findAll { k, v -> v != null && v != "" }
+    Map req = [
+        exportMode      : prop(message, "CAS_EXPORT_MODE") ?: "TransportManagementService",
+        requestor       : "Transporte automatico CPI",
+        sourceNode      : prop(message, "CAS_SOURCE_NODE"),
+        description     : (prop(message, "NUMBER") + " - " + art + " " + wanted).take(250),
+        transportUser   : prop(message, "CAS_TRANSPORT_USER"),
+        contentResources: [res]
+    ].findAll { k, v -> v != null && v != "" }
+
+    message.setProperty("NEXT", "START_EXPORT")
     setJsonHeaders(message)
-    message.setBody(fill(prop(message, "CAS_EXPORT_BODY_TEMPLATE"), message))
+    message.setBody(JsonOutput.toJson(req))
     return message
 }
 
 def Message handleExportResponse(Message message) {
-    def opId = jsonPath(bodyJson(message), prop(message, "CAS_OPID_JSONPATH") ?: "id")
+    def body = bodyJson(message)
+    def opId = jsonPath(body, prop(message, "CAS_OPID_JSONPATH") ?: "activityId")
+    String state = ((jsonPath(body, "state") ?: "") as String).toUpperCase()
     message.setBody("")
+    message.setProperty("NEXT", "")
     if (!opId) {
-        fail(message, "Content Agent não devolveu o ID da operação de export")
+        fail(message, "O Content Agent não devolveu o activityId do export")
+        return message
+    }
+    if (state in csvUpper(prop(message, "CAS_FAILED_VALUES"), "FAILED,ERROR,ABORTED,CANCELLED")) {
+        fail(message, "O export " + opId + " já nasceu com state " + state + " no Content Agent.")
         return message
     }
     moveTo(message, "EXPORTING", [u_cpi_operation_id: opId as String],
-           "Export criado no Content Agent (operação " + opId + ").")
+           "Export do iFlow " + prop(message, "ARTIFACT_ID") + " criado no Content Agent (activityId " + opId + ").")
     return message
 }
 
-def Message evaluateExportStatus(Message message) {
+/** Depois de GET /v1/operations/{activityId}: guarda o state e as mensagens para o passo seguinte. */
+def Message captureExportStatus(Message message) {
     def body = bodyJson(message)
-    String status = ((jsonPath(body, prop(message, "CAS_STATUS_JSONPATH") ?: "status") ?: "") as String).toUpperCase()
+    message.setProperty("CAS_STATE", ((jsonPath(body, prop(message, "CAS_STATUS_JSONPATH") ?: "state") ?: "") as String).toUpperCase())
+    def msgs = body instanceof Map ? body.messages : null
+    List texts = (msgs instanceof List ? msgs : (msgs ? [msgs] : [])).collect { it instanceof Map ? it.text : it }.findAll { it }
+    message.setProperty("CAS_MESSAGES", texts.join(" | ").take(300))
     message.setBody("")
-    if (status in csvUpper(prop(message, "CAS_DONE_VALUES"), "COMPLETED,SUCCEEDED,SUCCESS")) {
-        def trId = jsonPath(body, prop(message, "CAS_TRID_JSONPATH"))
-        if (!trId) {
-            fail(message, "Export concluído sem ID de transport request na resposta")
-            return message
-        }
-        message.setProperty("TR_ID", trId as String)
-        message.setProperty("NEXT", "START_IMPORT")
-    } else if (status in csvUpper(prop(message, "CAS_FAILED_VALUES"), "FAILED,ERROR")) {
-        fail(message, "Export falhou no Content Agent (status " + status + ")")
+    return message
+}
+
+/** Depois de GET /v1/operations/{activityId}/config: pega o transportRequestID. */
+def Message evaluateExportStatus(Message message) {
+    String state = prop(message, "CAS_STATE")
+    def config = null
+    try {
+        config = bodyJson(message)
+    } catch (Exception ignored) {
+        // a config pode não ser JSON enquanto a operação não termina
     }
-    // qualquer outro status: ainda em andamento, nada a fazer neste ciclo
+    int code = (message.getHeaders().get("CamelHttpResponseCode") ?: 0) as int
+    message.setBody("")
+    String op = prop(message, "OPERATION_ID")
+
+    if (state in csvUpper(prop(message, "CAS_FAILED_VALUES"), "FAILED,ERROR,ABORTED,CANCELLED")) {
+        String why = prop(message, "CAS_MESSAGES")
+        fail(message, "O export " + op + " falhou no Content Agent (state " + state + ")" + (why ? ": " + why : "."))
+        return message
+    }
+    if (!(state in csvUpper(prop(message, "CAS_DONE_VALUES"), "FINISHED,COMPLETED,SUCCEEDED,SUCCESS"))) {
+        return message                                  // ainda em andamento
+    }
+    def trId = (config instanceof Map && (code == 0 || code == 200)) ?
+               jsonPath(config, prop(message, "CAS_TRID_JSONPATH") ?: "transportRequestID") : null
+    if (!trId) {
+        // terminou, mas a config ainda não traz a request: tenta no próximo ciclo (o prazo do estado limita)
+        logHeader(message, "TRP_Info", prop(message, "NUMBER") + ": export " + op + " FINISHED, aguardando transportRequestID")
+        return message
+    }
+    message.setProperty("TR_ID", trId as String)
+    message.setProperty("NEXT", "START_IMPORT")
     return message
 }
 
@@ -1844,6 +2049,11 @@ def Message handleError(Message message) {
         // Falhou antes de ler o chamado: não há o que atualizar no ServiceNow
         throw new IllegalStateException("Erro antes de identificar o chamado: " + detail)
     }
+    String badConfig = messages.find { it.contains(CONFIG_MARKER) }
+    if (badConfig) {
+        // Configuração do iFlow incompleta: o chamado fica como está e o erro aparece no monitor.
+        throw new IllegalStateException(badConfig.substring(badConfig.indexOf(CONFIG_MARKER)))
+    }
     String notSaved = messages.find { it.contains(WRITE_MARKER) }
     if (notSaved) {
         // O ServiceNow não está gravando os campos: tentar de novo só encheria o chamado de work notes.
@@ -1861,7 +2071,14 @@ def Message handleError(Message message) {
     int retries = (prop(message, "RETRIES") ?: "0") as int
     int maxRetries = (prop(message, "MAX_RETRIES") ?: "5") as int
 
-    if ((isTransient || importRejected) && retries + 1 < maxRetries) {
+    if (importRejected && prop(message, "STATE") == "EXPORTING") {
+        // Etapa B: o export terminou, mas o import foi recusado (request ainda chegando na fila,
+        // ou já em import por outro ciclo). Daqui em diante acompanha pela fila do cTMS: a
+        // descrição da request começa com o número do chamado.
+        moveTo(message, "WAITING_TR", [u_cpi_tr_id: prop(message, "TR_ID")],
+               "Export concluído (request " + prop(message, "TR_ID") + "), mas o cTMS recusou o import agora: " + detail +
+               ". O import será acompanhado pela fila do nó de QAS.")
+    } else if ((isTransient || importRejected) && retries + 1 < maxRetries) {
         String what = importRejected ? "O cTMS recusou o import da request " + prop(message, "TR_ID") + "; a fila será conferida de novo"
                                      : "Erro transitório no estado " + prop(message, "STATE")
         setUpdate(message, [u_cpi_retries: (retries + 1) as String],
