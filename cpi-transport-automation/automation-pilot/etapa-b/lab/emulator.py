@@ -285,6 +285,10 @@ class Engine:
         # Regra da importação no tenant: todo input de executor é texto ("Expected JSON type: String")
         for c in self.catalog["commands"]:
             for e in c["configuration"]["executors"]:
+                for i, m in enumerate(e.get("errorMessages") or []):
+                    if len(m["message"]) > 256:
+                        raise ValueError("[400] Violation in field 'commands.configuration.executors[%s].errorMessages[%d]"
+                                         ".message': tamanho deve ser entre 0 e 256" % (e["alias"], i))
                 for k, v in e["input"].items():
                     if not isinstance(v, str):
                         raise ValueError("[400] Invalid value for field 'commands.configuration.executors.input.%s'. "

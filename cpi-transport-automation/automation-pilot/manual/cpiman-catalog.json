@@ -1080,7 +1080,7 @@
             },
             "errorMessages": [
               {
-                "message": "Import da request $(((.GetTr.output.body // \"{}\" | toObject | .transportRequestID) // .execution.input.trId) | toString) terminou com status $(.WaitImport.output.body | toObject | .status) (ação $((.StartImport.output.body // \"{}\" | toObject | .actionId // \"\" | toString))). Veja o log no cTMS.",
+                "message": "Import terminou com status $(.WaitImport.output.body | toObject | .status) no cTMS. Veja o log da ação (actionId no output da execução).",
                 "when": {
                   "semantic": "OR",
                   "conditions": [

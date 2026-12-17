@@ -122,6 +122,7 @@ A execução fica **FAILED** e a mensagem diz o que aconteceu. As mais comuns:
 | Erro na importação | Causa | Correção no catálogo |
 | --- | --- | --- |
 | `Invalid value for field 'commands.configuration.executors.input.environment'. Expected JSON type: String` | O Automation Pilot só aceita texto nos inputs dos executores | `environment` vai como JSON em texto, cada valor com `toEscapedJson`; `timeout` também em texto. O laboratório agora recusa o catálogo se isso voltar a acontecer |
+| `Violation in field '…errorMessages[0].message': tamanho deve ser entre 0 e 256` | O texto de uma mensagem de erro (contando as expressões) passou de 256 caracteres | Mensagem do import encurtada; o gerador e o laboratório recusam mensagem acima de 256 |
 
 ## O que foi testado
 

@@ -189,7 +189,7 @@ execs = [
              "$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "EQUALS", END_IMPORT)))},
          validate=group(cond(case("$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "EQUALS", DONE_IMPORT))),
          autoRetry=retry("WaitImport"),
-         errorMessages=[{"message": "Import da request $(%s | toString) terminou com status $(.WaitImport.output.body | toObject | .status) (ação $(%s)). Veja o log no cTMS." % (TR_ID, ACTION_ID),
+         errorMessages=[{"message": "Import terminou com status $(.WaitImport.output.body | toObject | .status) no cTMS. Veja o log da ação (actionId no output da execução).",
                          "when": group(cond(case("$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "NOT_EQUALS", DONE_IMPORT, sem="AND")))}]),
     http("Deploy", "qas", "$(.qas.apiUrl)/api/v1/DeployIntegrationDesigntimeArtifact?Id=%27$(.execution.input.artifactId | toUrlEncoded)%27&Version=%27active%27",
          "POST", "", progress="Deploy em QAS", validate=status_is("Deploy", [200, 201, 202]),
@@ -259,6 +259,9 @@ for c in catalog["commands"]:
     for e in c["configuration"]["executors"]:
         for k, v in e["input"].items():
             assert isinstance(v, str), "input %s.%s precisa ser texto" % (e["alias"], k)
+        for m in e["errorMessages"]:
+            assert len(m["message"]) <= 256, "errorMessage de %s com %d caracteres (máx. 256)" % (e["alias"], len(m["message"]))
+        assert len(e["progressMessage"] or "") <= 256, e["alias"]
 text = json.dumps(catalog, ensure_ascii=False)
 for banned in ("tostring", "tonumber", "@uri", "tojson", "ServiceNow\":", "snow"):
     assert banned not in text, banned
