@@ -237,7 +237,9 @@ def s13_servicenow_fora_do_ar_e_retry(L):
 
     def node(inp):
         # 4 tentativas do MarkDeploying (1 + 3 retries) + 4 do listener de falha
-        if inp.get("environment", {}).get("STATUS") == "DEPLOYING" and not state["done"]:
+        env = inp.get("environment") or "{}"
+        env = json.loads(env) if isinstance(env, str) else env
+        if env.get("STATUS") == "DEPLOYING" and not state["done"]:
             L.fault("snow", "PATCH", "/api/now/table/", 503, 8)
             state["done"] = True
         return orig(inp)

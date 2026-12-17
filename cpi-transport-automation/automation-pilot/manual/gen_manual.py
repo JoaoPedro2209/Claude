@@ -88,6 +88,13 @@ def input_key(desc, required=True, default=None, allowed=None):
     return k
 
 
+def env_json(mapping):
+    """O Automation Pilot só aceita texto nos inputs dos executores: o environment vai como JSON em texto.
+    Cada valor passa por toEscapedJson para que aspas e quebras de linha não quebrem esse JSON.
+    Nada de aspas dentro da expressão: ela fica dentro de um texto JSON e as aspas viriam escapadas."""
+    return json.dumps({k: "$(%s | toEscapedJson)" % v for k, v in mapping.items()}, ensure_ascii=False)
+
+
 def key(desc, sensitive=False):
     return {"type": "string", "sensitive": sensitive, "description": desc}
 
@@ -139,11 +146,11 @@ execs = [
          errorMessages=http_error("GetResources", "Content Agent recusou a leitura dos pacotes", [200])),
     executor("BuildExport", "scripts-sapcp:ExecuteNodeJsScript:1", {
         "script": script("build-export.js"),
-        "environment": {"RESOURCES": "$(.GetResources.output.body)", "DESCRIPTION": "$(.execution.input.description)",
-                        "PACKAGE_ID": "$(.execution.input.packageId)", "ARTIFACT_ID": "$(.execution.input.artifactId)",
-                        "VERSION": "$(.execution.input.version)", "SOURCE_NODE": "$(.cas.sourceNode)",
-                        "TRANSPORT_USER": "$(.cas.transportUser)", "CHECK_VERSION": "$(.execution.input.checkVersion)"},
-        "timeout": 30},
+        "environment": env_json({"RESOURCES": ".GetResources.output.body", "DESCRIPTION": ".execution.input.description",
+                                 "PACKAGE_ID": ".execution.input.packageId", "ARTIFACT_ID": ".execution.input.artifactId",
+                                 "VERSION": ".execution.input.version", "SOURCE_NODE": ".cas.sourceNode",
+                                 "TRANSPORT_USER": ".cas.transportUser", "CHECK_VERSION": ".execution.input.checkVersion"}),
+        "timeout": "30"},
         when=when_input_in(EXPORT), progress="Conferindo pacote, iFlow e versão em DEV",
         validate=group(cond(case("$(.BuildExport.output.result | last | toObject | .ok | toString)", "EQUALS", ["true"]))),
         errorMessages=[{"message": "$(.BuildExport.output.result | last | toObject | .message)",
@@ -206,7 +213,7 @@ execs = [
                                             case("$(.execution.input.version)", "NOT_EQUALS", ["active"]), sem="AND"),
                                        cond(case(FRESH, "EQUALS", ["true"])), sem="AND")},
                         {"message": "O iFlow não chegou a STARTED em 10 minutos (status $(%s | .Status // \"desconhecido\"))." % RUNTIME,
-                         "when": None}]),
+                         "when": group(cond(case("$(%s | .Status // \"\")" % RUNTIME, "NOT_EQUALS", ["STARTED", "ERROR"], sem="AND")))}]),
 ]
 
 main_cmd = {
@@ -248,6 +255,10 @@ for c in catalog["commands"]:
         for k in ("autoRetry", "repeat"):
             if e[k]:
                 assert e[k]["delay"] in DELAYS, e["alias"]
+for c in catalog["commands"]:
+    for e in c["configuration"]["executors"]:
+        for k, v in e["input"].items():
+            assert isinstance(v, str), "input %s.%s precisa ser texto" % (e["alias"], k)
 text = json.dumps(catalog, ensure_ascii=False)
 for banned in ("tostring", "tonumber", "@uri", "tojson", "ServiceNow\":", "snow"):
     assert banned not in text, banned

@@ -30,8 +30,8 @@ O `cpiman` resolve os três. Pode deixar o `cpitrans` lá como está e simplesme
 
 ### 1. Importar o catálogo
 
-1. Use o arquivo `cpiman-catalog.json`. Antes de importar, troque **todas** as ocorrências de `<<<TENANT_ID>>>` pelo ID do seu tenant do Automation Pilot (o mesmo que você usou no `cpitrans`).
-2. Importe do mesmo jeito que importou o `cpitrans`.
+1. Use o arquivo `cpiman-catalog.json`. A tela de importação troca `<<<TENANT_ID>>>` pelo ID do seu tenant sozinha; se preferir, troque antes.
+2. Importe pelo **Import Catalog** (Upload File), do mesmo jeito que importou o `cpitrans`. As opções "Skip updating the existing…" não fazem diferença: o catálogo é novo.
 3. Confira: catálogo **CPI Transporte Manual** (`cpiman`), com 3 inputs e 1 comando (`TransportIflow`).
 
 ### 2. Preencher os 3 inputs
@@ -116,6 +116,12 @@ A execução fica **FAILED** e a mensagem diz o que aconteceu. As mais comuns:
 - Execuções FAILED também aceitam **Retry** no Automation Pilot, que continua do passo que falhou.
 
 **Não dispare duas vezes o mesmo iFlow ao mesmo tempo:** cada execução faz o seu export, então saem duas requests e dois imports.
+
+## Erros de importação já resolvidos
+
+| Erro na importação | Causa | Correção no catálogo |
+| --- | --- | --- |
+| `Invalid value for field 'commands.configuration.executors.input.environment'. Expected JSON type: String` | O Automation Pilot só aceita texto nos inputs dos executores | `environment` vai como JSON em texto, cada valor com `toEscapedJson`; `timeout` também em texto. O laboratório agora recusa o catálogo se isso voltar a acontecer |
 
 ## O que foi testado
 

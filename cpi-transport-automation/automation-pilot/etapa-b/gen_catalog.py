@@ -80,6 +80,11 @@ def snow_update(alias, status, note, fields="{}", when=None):
                     when=when, progress="Atualizando o chamado: " + (status or "nota"))
 
 
+def env_json(mapping):
+    """O Automation Pilot só aceita texto nos inputs dos executores: o environment vai como JSON em texto."""
+    return json.dumps({k: "$(%s | toEscapedJson)" % v for k, v in mapping.items()}, ensure_ascii=False)
+
+
 def input_key(desc, required=True, sensitive=False, default=None, allowed=None):
     k = {"type": "string", "sensitive": sensitive, "required": required, "description": desc}
     if default is not None:
@@ -143,14 +148,14 @@ snow_cmd = {
         "output": {"ok": "$(.Write.output.result | last | toObject | .ok | tostring)"},
         "executors": [executor("Write", "scripts-sapcp:ExecuteNodeJsScript:1", {
             "script": script("snow-update.js"),
-            "environment": {"SNOW_URL": "$(.snow.url)", "SNOW_TABLE": "$(.snow.table)",
-                            "SNOW_CLIENT_ID": "$(.snow.clientId)", "SNOW_JWT_KID": "$(.snow.jwtKid)",
-                            "SNOW_JWT_SUB": "$(.snow.jwtSub)", "SYS_ID": "$(.execution.input.sysId)",
-                            "STATUS": "$(.execution.input.status)", "NOTE": "$(.execution.input.note)",
-                            "FIELDS": "$(.execution.input.fields)"},
+            "environment": env_json({"SNOW_URL": ".snow.url", "SNOW_TABLE": ".snow.table",
+                                     "SNOW_CLIENT_ID": ".snow.clientId", "SNOW_JWT_KID": ".snow.jwtKid",
+                                     "SNOW_JWT_SUB": ".snow.jwtSub", "SYS_ID": ".execution.input.sysId",
+                                     "STATUS": ".execution.input.status", "NOTE": ".execution.input.note",
+                                     "FIELDS": ".execution.input.fields"}),
             "stdin": "$(.snow.clientSecret)\n$(.snow.privateKeyB64)",
             # 1 e 75 também "dão certo" para o comando não falhar sem output: quem decide é a validação
-            "successExitCodes": ["0", "1", "75"], "timeout": 90},
+            "successExitCodes": "[\"0\", \"1\", \"75\"]", "timeout": "90"},
             progress="Gravando no ServiceNow",
             validate=group(cond(case("$(.Write.output.exitCode)", "EQUALS", ["0"]))),
             autoRetry={"maxCount": 3, "delay": "30s", "logic": "INCREMENTAL", "applyOnValidation": True,
@@ -180,11 +185,11 @@ execs = [
          autoRetry=retry("GetResources"), errorMessages=http_error("GetResources", "Content Agent recusou a leitura dos pacotes", [200])),
     executor("BuildExport", "scripts-sapcp:ExecuteNodeJsScript:1", {
         "script": script("build-export.js"),
-        "environment": {"RESOURCES": "$(.GetResources.output.body)", "TICKET": "$(.execution.input.ticketNumber)",
-                        "PACKAGE_ID": "$(.execution.input.packageId)", "ARTIFACT_ID": "$(.execution.input.artifactId)",
-                        "VERSION": "$(.execution.input.version)", "SOURCE_NODE": "$(.cas.sourceNode)",
-                        "TRANSPORT_USER": "$(.cas.transportUser)", "CHECK_VERSION": "$(.execution.input.checkVersion)"},
-        "timeout": 30},
+        "environment": env_json({"RESOURCES": ".GetResources.output.body", "TICKET": ".execution.input.ticketNumber",
+                                 "PACKAGE_ID": ".execution.input.packageId", "ARTIFACT_ID": ".execution.input.artifactId",
+                                 "VERSION": ".execution.input.version", "SOURCE_NODE": ".cas.sourceNode",
+                                 "TRANSPORT_USER": ".cas.transportUser", "CHECK_VERSION": ".execution.input.checkVersion"}),
+        "timeout": "30"},
         when=when_input_in(EXPORT), progress="Conferindo pacote, iFlow e versão em DEV",
         validate=group(cond(case("$(.BuildExport.output.result | last | toObject | .ok)", "EQUALS", ["true"]))),
         errorMessages=[{"message": "$(.BuildExport.output.result | last | toObject | .message)",
@@ -259,7 +264,7 @@ execs = [
                                        cond(case("$((%s | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | tonumber) >= (.execution.metadata.startTime - 120000))" % RUNTIME, "EQUALS", ["true"])),
                                        sem="AND")},
                         {"message": "O iFlow não chegou a STARTED em 10 minutos (status $(%s | .Status // \"desconhecido\"))." % RUNTIME,
-                         "when": None}]),
+                         "when": group(cond(case("$(%s | .Status // \"\")" % RUNTIME, "NOT_EQUALS", ["STARTED", "ERROR"], sem="AND")))}]),
     snow_update("MarkSuccess", "SUCCESS",
                 "iFlow $(.execution.input.artifactId) versão $(%s | .Version) em QAS com status STARTED." % RUNTIME),
 ]
@@ -298,6 +303,10 @@ catalog = {"id": CAT, "technicalName": "cpitrnb", "name": "CPI Transporte Etapa 
            "owner": "<<<TENANT_ID>>>", "inputs": inputs, "commands": [snow_cmd, main_cmd]}
 
 assert len(catalog["technicalName"]) <= 10
+for c in catalog["commands"]:
+    for e in c["configuration"]["executors"]:
+        for k, v in e["input"].items():
+            assert isinstance(v, str), "input %s.%s precisa ser texto" % (e["alias"], k)
 for c in catalog["commands"]:
     for e in c["configuration"]["executors"]:
         assert len(e["alias"]) <= 32

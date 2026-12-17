@@ -222,7 +222,16 @@ class Provided:
         self.tokens[key] = (d["access_token"], time.time() + int(d.get("expires_in", 600)) - 60)
         return d["access_token"]
 
+    @staticmethod
+    def _as_json(v, default):
+        if v is None or v == "":
+            return default
+        return json.loads(v) if isinstance(v, str) else v
+
     def node(self, inp):
+        inp = dict(inp, environment=self._as_json(inp.get("environment"), {}),
+                   parameters=self._as_json(inp.get("parameters"), []),
+                   successExitCodes=self._as_json(inp.get("successExitCodes"), ["0"]))
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
             f.write(inp["script"])
             path = f.name
@@ -273,6 +282,13 @@ class Engine:
         raw = open(catalog_path, encoding="utf-8").read().replace("<<<TENANT_ID>>>", tenant)
         self.catalog = json.loads(raw)
         self.commands = {c["id"]: c for c in self.catalog["commands"]}
+        # Regra da importação no tenant: todo input de executor é texto ("Expected JSON type: String")
+        for c in self.catalog["commands"]:
+            for e in c["configuration"]["executors"]:
+                for k, v in e["input"].items():
+                    if not isinstance(v, str):
+                        raise ValueError("[400] Invalid value for field 'commands.configuration.executors.input.%s'. "
+                                         "Expected JSON type: String (%s.%s)" % (k, e["alias"], k))
         self.inputs = {}
         for i in self.catalog["inputs"]:
             vals = dict(i["values"])
