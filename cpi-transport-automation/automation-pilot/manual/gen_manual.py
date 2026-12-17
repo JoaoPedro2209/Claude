@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""
+Gera cpiman-catalog.json: transporte de UM iFlow de DEV para QAS, disparado à mão no Automation Pilot,
+sem ServiceNow. Mesmo fluxo da Etapa B (etapa-b/), sem as gravações no chamado:
+
+  GetResources -> BuildExport -> Export -> WaitExport -> GetTr -> StartImport -> WaitImport -> Deploy -> WaitDeploy
+
+Só usa funções de expressão listadas em "Supported Expression Elements" do SAP Help
+(toObject, toString, toNumber, toUrlEncoded, toEscapedJson, ascii_upcase/ascii_downcase, last,
+//, ltrimstr, rtrimstr, map, select, join, flatten).
+
+Rode de novo sempre que mudar o script: o Automation Pilot guarda o texto do script dentro do catálogo.
+    python3 gen_manual.py
+"""
+import json
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TECH = "cpiman"                         # technical name: até 10 caracteres
+CAT = TECH + "-<<<TENANT_ID>>>"
+TRANSIENT_HTTP = [408, 425, 429, 500, 502, 503, 504, -1]
+DELAYS = ("5s", "10s", "15s", "30s", "1m", "2m", "3m")
+
+
+def script(name):
+    with open(os.path.join(HERE, "scripts", name), encoding="utf-8") as f:
+        return f.read()
+
+
+def case(expr, op, values, sem="OR"):
+    return {"expression": expr, "operator": op, "semantic": sem, "values": [str(v) for v in values]}
+
+
+def cond(*cases, sem="OR"):
+    return {"semantic": sem, "cases": list(cases)}
+
+
+def group(*conditions, sem="OR"):
+    return {"semantic": sem, "conditions": list(conditions)}
+
+
+def when_input_in(values):
+    return group(cond(case("$(.execution.input.resumeFrom)", "EQUALS", values)))
+
+
+def executor(alias, execute, inp, **kw):
+    e = {"execute": execute, "alias": alias, "input": inp, "description": kw.get("description"),
+         "progressMessage": kw.get("progress"), "initialDelay": None, "pause": None, "when": kw.get("when"),
+         "validate": kw.get("validate"), "autoRetry": kw.get("autoRetry"), "repeat": kw.get("repeat"),
+         "errorMessages": kw.get("errorMessages", []), "dryRun": None}
+    if kw.get("initialDelay"):
+        e["initialDelay"] = {"interval": kw["initialDelay"], "when": None}
+    return e
+
+
+def http(alias, cred, url, method="GET", body=None, **kw):
+    inp = {"url": url, "method": method,
+           "headers": "{\"Accept\": \"application/json\"%s}" % (", \"Content-Type\": \"application/json\"" if body else ""),
+           "clientId": "$(.%s.clientId)" % cred, "clientSecret": "$(.%s.clientSecret)" % cred,
+           "tokenUrl": "$(.%s.tokenUrl)" % cred, "timeout": "60"}
+    if body is not None:
+        inp["body"] = body
+    return executor(alias, "http-sapcp:HttpRequest:1", inp, **kw)
+
+
+def retry(alias, max_count=3, delay="30s", logic="FIXED", extra_status=()):
+    c = cond(case("$(.%s.output.status)" % alias, "EQUALS", TRANSIENT_HTTP))
+    if extra_status:
+        c["cases"].append(case("$(.%s.output.status)" % alias, "EQUALS", list(extra_status)))
+    return {"maxCount": max_count, "delay": delay, "logic": logic, "applyOnValidation": True, "when": group(c)}
+
+
+def status_is(alias, codes):
+    return group(cond(case("$(.%s.output.status)" % alias, "EQUALS", codes)))
+
+
+def http_error(alias, what, ok_codes):
+    return [{"message": what + " (HTTP $(.%s.output.status)): $(.%s.output.body // \"\" | toString)" % (alias, alias),
+             "when": group(cond(case("$(.%s.output.status)" % alias, "NOT_EQUALS", ok_codes, sem="AND")))}]
+
+
+def input_key(desc, required=True, default=None, allowed=None):
+    k = {"type": "string", "sensitive": False, "required": required, "description": desc}
+    if default is not None:
+        k["defaultValue"] = default
+    if allowed:
+        k["allowedValues"] = allowed
+    return k
+
+
+def key(desc, sensitive=False):
+    return {"type": "string", "sensitive": sensitive, "description": desc}
+
+
+def catalog_input(name, desc, keys, values):
+    return {"id": "%s:%s:1" % (CAT, name), "name": name, "description": desc, "catalog": CAT, "owner": None,
+            "version": 1, "keys": keys, "values": values, "tags": {}}
+
+
+# Os campos de acesso têm os mesmos nomes dos inputs do catálogo cpitrans (CasCredentials,
+# CtmsCredentials, CpiQasCredentials): dá para copiar os valores de lá.
+inputs = [
+    catalog_input("ManCas", "Content Agent de DEV: service key da instância plano application (role Export)", {
+        "url": key("Campo url da service key (sem / no fim)"), "tokenUrl": key("<uaa.url>/oauth/token"),
+        "clientId": key("uaa.clientid"), "clientSecret": key("uaa.clientsecret", True),
+        "sourceNode": key("Nome do nó de origem (DEV) no cTMS, exatamente como aparece no cTMS"),
+        "transportUser": key("Usuário que aparece como autor da request no cTMS (opcional)")},
+        {"url": "", "tokenUrl": "", "clientId": "", "clientSecret": "", "sourceNode": "DEV", "transportUser": ""}),
+    catalog_input("ManTms", "Cloud Transport Management: service key do plano standard", {
+        "uri": key("Campo uri da service key (sem / no fim)"), "tokenUrl": key("<uaa.url>/oauth/token"),
+        "clientId": key("uaa.clientid"), "clientSecret": key("uaa.clientsecret", True),
+        "qasNodeId": key("ID numérico do nó de QAS no cTMS"),
+        "namedUser": key("Usuário registrado como autor do import")},
+        {"uri": "", "tokenUrl": "", "clientId": "", "clientSecret": "", "qasNodeId": "", "namedUser": "automation-pilot"}),
+    catalog_input("ManCpiQas", "Process Integration Runtime plano api do QAS (WorkspaceArtifactsDeploy, MonitoringDataRead)", {
+        "apiUrl": key("Campo url da service key (sem / no fim)"), "tokenUrl": key("Campo tokenurl"),
+        "clientId": key("clientid"), "clientSecret": key("clientsecret", True)},
+        {"apiUrl": "", "tokenUrl": "", "clientId": "", "clientSecret": ""}),
+]
+
+V = lambda alias, name: {"alias": alias, "valueFrom": {"inputReference": "%s:%s:1" % (CAT, name), "inputKey": None}}
+
+TR_ID = "((.GetTr.output.body // \"{}\" | toObject | .transportRequestID) // .execution.input.trId)"
+ACTION_ID = "(.StartImport.output.body // \"{}\" | toObject | .actionId // \"\" | toString)"
+ACTIVITY = "(.Export.output.body | toObject | .activityId | toString)"
+EXPORT, IMPORT = ["EXPORT"], ["EXPORT", "IMPORT"]
+RUNTIME = "(.WaitDeploy.output.body // \"{}\" | toObject | .d // {})"
+DEPLOYED_ON = "(%s | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber)" % RUNTIME
+FRESH = "$((%s >= (.execution.metadata.startTime - 120000)) | toString)" % DEPLOYED_ON
+DONE_IMPORT = ["succeeded", "warning", "su", "wa"]
+END_IMPORT = DONE_IMPORT + ["error", "fatal", "er", "fa"]
+EXPORT_STATE = "$(.WaitExport.output.body | toObject | .state // \"\" | ascii_upcase)"
+TR_TEXT = "$(.GetTr.output.body // \"{}\" | toObject | .transportRequestID // \"\" | toString)"
+
+execs = [
+    http("GetResources", "cas", "$(.cas.url)/v1/contentResources", when=when_input_in(EXPORT),
+         progress="Lendo pacotes do Content Agent de DEV", validate=status_is("GetResources", [200]),
+         autoRetry=retry("GetResources"),
+         errorMessages=http_error("GetResources", "Content Agent recusou a leitura dos pacotes", [200])),
+    executor("BuildExport", "scripts-sapcp:ExecuteNodeJsScript:1", {
+        "script": script("build-export.js"),
+        "environment": {"RESOURCES": "$(.GetResources.output.body)", "DESCRIPTION": "$(.execution.input.description)",
+                        "PACKAGE_ID": "$(.execution.input.packageId)", "ARTIFACT_ID": "$(.execution.input.artifactId)",
+                        "VERSION": "$(.execution.input.version)", "SOURCE_NODE": "$(.cas.sourceNode)",
+                        "TRANSPORT_USER": "$(.cas.transportUser)", "CHECK_VERSION": "$(.execution.input.checkVersion)"},
+        "timeout": 30},
+        when=when_input_in(EXPORT), progress="Conferindo pacote, iFlow e versão em DEV",
+        validate=group(cond(case("$(.BuildExport.output.result | last | toObject | .ok | toString)", "EQUALS", ["true"]))),
+        errorMessages=[{"message": "$(.BuildExport.output.result | last | toObject | .message)",
+                        "when": group(cond(case("$(.BuildExport.output.result | last | toObject | .ok | toString)", "NOT_EQUALS", ["true"])))}]),
+    http("Export", "cas", "$(.cas.url)/v1/contentResources/export", "POST",
+         "$(.BuildExport.output.result | last | toObject | .body)", when=when_input_in(EXPORT),
+         progress="Exportando o iFlow para o cTMS", validate=status_is("Export", [200, 201, 202]),
+         autoRetry=retry("Export"), errorMessages=http_error("Export", "Content Agent recusou o export", [200, 201, 202])),
+    http("WaitExport", "cas", "$(.cas.url)/v1/operations/$(%s | toUrlEncoded)" % ACTIVITY,
+         when=when_input_in(EXPORT), initialDelay="15s", progress="Aguardando o export",
+         repeat={"maxCount": 30, "delay": "30s", "failOnMaxCount": True, "until": group(cond(case(
+             EXPORT_STATE, "EQUALS", ["FINISHED", "FAILED", "ERROR", "ABORTED", "CANCELLED"])))},
+         validate=group(cond(case(EXPORT_STATE, "EQUALS", ["FINISHED"]))),
+         autoRetry=retry("WaitExport"),
+         errorMessages=[{"message": "O export falhou no Content Agent (state $(.WaitExport.output.body | toObject | .state)): $(.WaitExport.output.body | toObject | [.messages] | flatten | map(select(. != null) | .text) | join(\" | \"))",
+                         "when": group(cond(case(EXPORT_STATE, "EQUALS", ["FAILED", "ERROR", "ABORTED", "CANCELLED"])))},
+                        {"message": "O export não terminou em 15 minutos (state $(.WaitExport.output.body | toObject | .state)). Activity $(%s)." % ACTIVITY,
+                         "when": group(cond(case(EXPORT_STATE, "NOT_EQUALS", ["FINISHED"])))}]),
+    http("GetTr", "cas", "$(.cas.url)/v1/operations/$(%s | toUrlEncoded)/config" % ACTIVITY,
+         when=when_input_in(EXPORT), progress="Lendo o ID da transport request",
+         repeat={"maxCount": 10, "delay": "15s", "failOnMaxCount": True,
+                 "until": group(cond(case(TR_TEXT, "NOT_EQUALS", [""])))},
+         autoRetry=retry("GetTr"),
+         errorMessages=[{"message": "O export terminou, mas o Content Agent não devolveu o transportRequestID (activity $(%s))." % ACTIVITY,
+                         "when": group(cond(case(TR_TEXT, "EQUALS", [""])))}]),
+    http("StartImport", "tms", "$(.tms.uri)/v2/nodes/$(.tms.qasNodeId)/transportRequests/import", "POST",
+         "{\"namedUser\": \"$(.tms.namedUser | toEscapedJson)\", \"transportRequests\": [$(%s | toNumber)]}" % TR_ID,
+         when=when_input_in(IMPORT), progress="Import por ID no cTMS (só esta request)",
+         validate=status_is("StartImport", [200, 201, 202]),
+         # 400/404/409/423: a request pode ainda não ter chegado na fila de QAS
+         autoRetry=retry("StartImport", max_count=6, logic="INCREMENTAL", extra_status=[400, 404, 409, 423]),
+         errorMessages=http_error("StartImport", "cTMS recusou o import da request $(%s | toString)" % TR_ID, [200, 201, 202])),
+    http("WaitImport", "tms", "$(.tms.uri)/v2/actions/$(%s)" % ACTION_ID, when=when_input_in(IMPORT),
+         initialDelay="15s", progress="Aguardando o import",
+         repeat={"maxCount": 30, "delay": "30s", "failOnMaxCount": True, "until": group(cond(case(
+             "$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "EQUALS", END_IMPORT)))},
+         validate=group(cond(case("$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "EQUALS", DONE_IMPORT))),
+         autoRetry=retry("WaitImport"),
+         errorMessages=[{"message": "Import da request $(%s | toString) terminou com status $(.WaitImport.output.body | toObject | .status) (ação $(%s)). Veja o log no cTMS." % (TR_ID, ACTION_ID),
+                         "when": group(cond(case("$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "NOT_EQUALS", DONE_IMPORT, sem="AND")))}]),
+    http("Deploy", "qas", "$(.qas.apiUrl)/api/v1/DeployIntegrationDesigntimeArtifact?Id=%27$(.execution.input.artifactId | toUrlEncoded)%27&Version=%27active%27",
+         "POST", "", progress="Deploy em QAS", validate=status_is("Deploy", [200, 201, 202]),
+         autoRetry=retry("Deploy"), errorMessages=http_error("Deploy", "O CPI QAS recusou o deploy", [200, 201, 202])),
+    http("WaitDeploy", "qas", "$(.qas.apiUrl)/api/v1/IntegrationRuntimeArtifacts(%27$(.execution.input.artifactId | toUrlEncoded)%27)",
+         initialDelay="15s", progress="Aguardando o iFlow subir em QAS",
+         repeat={"maxCount": 20, "delay": "30s", "failOnMaxCount": True, "until": group(
+             cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["STARTED", "ERROR"])),
+             cond(case(FRESH, "EQUALS", ["true"])), sem="AND")},
+         validate=group(
+             cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["STARTED"])),
+             cond(case("$(%s | .Version // \"\")" % RUNTIME, "EQUALS", ["$(.execution.input.version)"]),
+                  case("$(.execution.input.version)", "EQUALS", ["active"])),
+             sem="AND"),
+         autoRetry=retry("WaitDeploy"),
+         errorMessages=[{"message": "O iFlow $(.execution.input.artifactId) ficou em ERROR em QAS. Veja o erro em Monitor > Manage Integration Content no QAS.",
+                         "when": group(cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["ERROR"])))},
+                        {"message": "Em QAS subiu a versão $(%s | .Version), mas a execução pede $(.execution.input.version). Confira a versão salva em DEV." % RUNTIME,
+                         "when": group(cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["STARTED"])),
+                                       cond(case("$(%s | .Version // \"\")" % RUNTIME, "NOT_EQUALS", ["$(.execution.input.version)"]),
+                                            case("$(.execution.input.version)", "NOT_EQUALS", ["active"]), sem="AND"),
+                                       cond(case(FRESH, "EQUALS", ["true"])), sem="AND")},
+                        {"message": "O iFlow não chegou a STARTED em 10 minutos (status $(%s | .Status // \"desconhecido\"))." % RUNTIME,
+                         "when": None}]),
+]
+
+main_cmd = {
+    "id": CAT + ":TransportIflow:1", "name": "TransportIflow", "catalog": CAT, "version": 1,
+    "description": "Leva UM iFlow de DEV para QAS: export pelo Content Agent (gera a transport request), import só dessa request no cTMS e deploy em QAS. Disparo manual, sem ServiceNow.",
+    "inputKeys": {
+        "packageId": input_key("ID técnico do pacote em DEV"),
+        "artifactId": input_key("ID técnico do iFlow (não o nome)"),
+        "version": input_key("Versão salva em DEV (ex.: 1.0.3), ou active"),
+        "description": input_key("Texto da descrição da transport request no cTMS", required=False, default="Automation Pilot"),
+        "checkVersion": input_key("Conferir a versão em DEV antes de exportar", required=False, default="true",
+                                  allowed=["true", "false"]),
+        "resumeFrom": input_key("Para retomar: EXPORT (do início), IMPORT (request já exportada, informe trId) ou DEPLOY (só o deploy)",
+                                required=False, default="EXPORT", allowed=["EXPORT", "IMPORT", "DEPLOY"]),
+        "trId": input_key("ID da transport request já exportada (só com resumeFrom = IMPORT)", required=False, default="")},
+    "outputKeys": {"trId": {"type": "string", "sensitive": False, "description": "Transport request importada"},
+                   "actionId": {"type": "string", "sensitive": False, "description": "Ação de import no cTMS"},
+                   "runtimeStatus": {"type": "string", "sensitive": False, "description": "Status do iFlow em QAS"},
+                   "runtimeVersion": {"type": "string", "sensitive": False, "description": "Versão do iFlow em QAS"}},
+    "configuration": {
+        "values": [V("cas", "ManCas"), V("tms", "ManTms"), V("qas", "ManCpiQas")],
+        "output": {"trId": "$(%s | toString)" % TR_ID, "actionId": "$(%s)" % ACTION_ID,
+                   "runtimeStatus": "$(%s | .Status // \"\")" % RUNTIME,
+                   "runtimeVersion": "$(%s | .Version // \"\")" % RUNTIME},
+        "executors": execs,
+        "listeners": []},
+    "tags": {"scenario": "cpi-transporte-manual"}}
+
+catalog = {"id": CAT, "technicalName": TECH, "name": "CPI Transporte Manual",
+           "description": "Transporte de um iFlow de DEV para QAS disparado à mão: Content Agent, cTMS (import só da request gerada) e deploy em QAS.",
+           "owner": "<<<TENANT_ID>>>", "inputs": inputs, "commands": [main_cmd]}
+
+assert len(catalog["technicalName"]) <= 10
+for c in catalog["commands"]:
+    for e in c["configuration"]["executors"]:
+        assert len(e["alias"]) <= 32
+        if e["initialDelay"]:
+            assert e["initialDelay"]["interval"] in DELAYS
+        for k in ("autoRetry", "repeat"):
+            if e[k]:
+                assert e[k]["delay"] in DELAYS, e["alias"]
+text = json.dumps(catalog, ensure_ascii=False)
+for banned in ("tostring", "tonumber", "@uri", "tojson", "ServiceNow\":", "snow"):
+    assert banned not in text, banned
+
+with open(os.path.join(HERE, "cpiman-catalog.json"), "w", encoding="utf-8") as f:
+    json.dump(catalog, f, ensure_ascii=False, indent=2)
+print("cpiman-catalog.json gerado:", len(execs), "passos no TransportIflow")

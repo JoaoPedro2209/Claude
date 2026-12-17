@@ -1,0 +1,145 @@
+# Transporte manual pelo Automation Pilot (sem ServiceNow)
+
+Este catálogo leva **um iFlow** de DEV para QAS quando você dispara o comando à mão no Automation Pilot. Ninguém clica em Transport no CPI: o próprio comando gera a transport request pelo Content Agent, importa **só essa request** em QAS e faz o deploy.
+
+```text
+GetResources  acha o pacote e o iFlow no Content Agent de DEV
+BuildExport   confere a versão salva em DEV e monta o pedido de export
+Export        exporta só esse iFlow para o cTMS (gera a transport request)
+WaitExport    espera o export terminar
+GetTr         pega o ID da transport request
+StartImport   importa só essa request no nó de QAS
+WaitImport    espera o import terminar
+Deploy        faz o deploy do iFlow em QAS
+WaitDeploy    espera o iFlow ficar STARTED, na versão pedida
+```
+
+## Por que não usar o `cpitrans` que já está importado
+
+O `cpitrans` foi a primeira versão, de antes de a gente conhecer a API real do Content Agent. Ele tem três problemas para o seu uso de agora:
+
+| Comando do `cpitrans` | Problema |
+| --- | --- |
+| `ExportContent` | Usa caminhos e corpo de export que eram suposições. A API real (`/v1/contentResources/export`) é outra |
+| `ImportQueue` | Importa **a fila inteira** do nó de QAS, levando junto requests de outras pessoas |
+| `TransportToQas` | Termina gravando no ServiceNow. Sem o input `ServiceNowCredentials`, esse passo quebra |
+
+O `cpiman` resolve os três. Pode deixar o `cpitrans` lá como está e simplesmente não usar, ou apagar depois que o `cpiman` funcionar.
+
+## Passo a passo
+
+### 1. Importar o catálogo
+
+1. Use o arquivo `cpiman-catalog.json`. Antes de importar, troque **todas** as ocorrências de `<<<TENANT_ID>>>` pelo ID do seu tenant do Automation Pilot (o mesmo que você usou no `cpitrans`).
+2. Importe do mesmo jeito que importou o `cpitrans`.
+3. Confira: catálogo **CPI Transporte Manual** (`cpiman`), com 3 inputs e 1 comando (`TransportIflow`).
+
+### 2. Preencher os 3 inputs
+
+Os campos de acesso têm os mesmos nomes dos inputs do `cpitrans`, então dá para copiar de lá.
+
+**`ManCas`** (Content Agent de DEV)
+
+| Campo | Valor |
+| --- | --- |
+| `url` | Campo `url` da service key da instância **plano `application`** (sem `/` no fim) |
+| `tokenUrl` | `uaa.url` da key + `/oauth/token` |
+| `clientId` | `uaa.clientid` |
+| `clientSecret` | `uaa.clientsecret` |
+| `sourceNode` | Nome do nó de origem (DEV) **exatamente como aparece no cTMS** |
+| `transportUser` | Opcional: nome que aparece como autor da request no cTMS |
+
+Atenção: tem que ser a key da instância `application` (role `Export`). A key da instância `standard` não dá acesso à API e o primeiro passo falha com 401 ou 403.
+
+**`ManTms`** (Cloud Transport Management)
+
+| Campo | Valor |
+| --- | --- |
+| `uri` | Campo `uri` da service key do cTMS (plano `standard`) |
+| `tokenUrl` | `uaa.url` + `/oauth/token` |
+| `clientId` / `clientSecret` | `uaa.clientid` / `uaa.clientsecret` |
+| `qasNodeId` | ID **numérico** do nó de QAS (o mesmo que você descobriu antes com `GET /v2/nodes`) |
+| `namedUser` | Nome que aparece como autor do import (ex.: `automation-pilot` ou o seu usuário) |
+
+**`ManCpiQas`** (deploy no CPI de QAS)
+
+| Campo | Valor |
+| --- | --- |
+| `apiUrl` | Campo `url` da service key do Process Integration Runtime plano `api` do QAS |
+| `tokenUrl` | Campo `tokenurl` |
+| `clientId` / `clientSecret` | `clientid` / `clientsecret` |
+
+A instância precisa ter as roles `WorkspaceArtifactsDeploy` e `MonitoringDataRead`.
+
+### 3. Primeiro teste
+
+Use um iFlow de teste, num pacote de teste, que não faça mal subir em QAS.
+
+1. No CPI de DEV, salve uma versão do iFlow (**Save as version**) e anote o número (ex.: `1.0.1`).
+2. No Automation Pilot, abra o comando `TransportIflow` e clique em **Trigger**.
+3. Preencha:
+
+   | Campo | Exemplo |
+   | --- | --- |
+   | `packageId` | ID **técnico** do pacote em DEV (o que aparece na URL, não o nome) |
+   | `artifactId` | ID **técnico** do iFlow |
+   | `version` | A versão que você salvou, ex.: `1.0.1` |
+   | `description` | Opcional. Vira o começo da descrição da request no cTMS |
+   | `checkVersion` | Deixe `true` |
+   | `resumeFrom` | Deixe `EXPORT` |
+   | `trId` | Deixe vazio |
+
+4. Acompanhe a execução. Cada passo mostra o andamento. Um transporte normal leva de 3 a 6 minutos.
+5. No fim, a execução fica **FINISHED** e o output mostra `trId` (request importada), `actionId`, `runtimeStatus = STARTED` e `runtimeVersion`.
+6. Confira nos sistemas: a request com a sua descrição no cTMS, importada no nó de QAS, e o iFlow `STARTED` em QAS na versão pedida.
+
+### 4. Quando dá erro
+
+A execução fica **FAILED** e a mensagem diz o que aconteceu. As mais comuns:
+
+| Mensagem | O que fazer |
+| --- | --- |
+| `O pacote … não aparece no Content Agent de DEV` | Confira o ID técnico do pacote. Se estiver certo, o tipo Cloud Integration pode não estar ativo no Content Agent de DEV |
+| `O iFlow … não aparece dentro do pacote` | ID técnico do iFlow errado, ou o iFlow está em outro pacote |
+| `está na versão X em DEV, mas a execução pede Y` | Salve a versão Y em DEV, ou rode com a versão X |
+| `Content Agent recusou … (HTTP 401)` ou `(HTTP 403)` | Key do `ManCas` errada ou da instância `standard` |
+| `O export falhou no Content Agent: …` | O texto vem do Content Agent. Normalmente é destination `CloudIntegration` ou `TransportManagementService` no subaccount DEV |
+| `cTMS recusou o import da request N` | Confira `qasNodeId` e se a request chegou na fila de QAS |
+| `Import da request N terminou com status error` | Log da ação no cTMS (ID no texto) |
+| `O CPI QAS recusou o deploy (HTTP 403)` | Faltam roles na instância do `ManCpiQas` |
+| `ficou em ERROR em QAS` | Monitor > Manage Integration Content no QAS mostra o motivo (credencial ou parâmetro de QAS) |
+
+**Retomar sem refazer tudo:**
+
+- Falhou no import ou depois dele: rode de novo com `resumeFrom = IMPORT` e `trId` = ID da request (está na mensagem de erro ou no cTMS). Não faz export de novo.
+- Só quer refazer o deploy: `resumeFrom = DEPLOY`.
+- Execuções FAILED também aceitam **Retry** no Automation Pilot, que continua do passo que falhou.
+
+**Não dispare duas vezes o mesmo iFlow ao mesmo tempo:** cada execução faz o seu export, então saem duas requests e dois imports.
+
+## O que foi testado
+
+O laboratório em `lab/` roda este catálogo (o mesmo JSON que você importa) num emulador do Automation Pilot, com HTTP de verdade contra os simuladores de Content Agent, cTMS e CPI QAS do laboratório do CPI (`../../cpi-iflows/lab/`). Os scripts Node.js rodam no Node 22 de verdade.
+
+```bash
+cd lab && ./run.sh        # 13 cenários, 54 conferências
+```
+
+Cenários: caminho feliz, descrição informada, versão diferente em DEV, pacote/iFlow/versão inválidos, export com falha, request atrasada na fila, `transportRequestID` atrasado, import com erro, iFlow em ERROR em QAS, mesma versão já em QAS, erro passageiro, key sem scope `export`, retomada pelo import e só deploy.
+
+**O que só o seu tenant confirma:**
+
+- Que o `HttpRequest` do Automation Pilot faz o OAuth sozinho com `tokenUrl`/`clientId`/`clientSecret` e não falha sozinho em HTTP 4xx/5xx (o catálogo deixa a validação de cada passo decidir).
+- O comportamento real do Content Agent: valores de `state` além de `FINISHED`, quanto tempo o `transportRequestID` leva, e se ele aceita exportar só um iFlow do pacote.
+- As expressões usam só funções da lista "Supported Expression Elements" do SAP Help, mas nenhuma foi avaliada pelo motor real ainda.
+
+Se a primeira execução falhar num desses pontos, me mande a mensagem de erro e o output do passo (sem secrets) que eu ajusto o catálogo.
+
+## Arquivos
+
+| Arquivo | O que é |
+| --- | --- |
+| `cpiman-catalog.json` | O catálogo para importar (gerado, não edite à mão) |
+| `gen_manual.py` | Gera o catálogo. Rode de novo se mudar o script |
+| `scripts/build-export.js` | Script Node.js que confere pacote, iFlow e versão e monta o pedido de export |
+| `lab/` | Cenários e `run.sh` |

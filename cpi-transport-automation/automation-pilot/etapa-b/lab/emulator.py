@@ -17,7 +17,7 @@ O que ele implementa, e de onde veio cada regra (help.sap.com, "SAP Automation P
   - listeners: rodam como execução separada, com acesso a todo o contexto da execução
   - condições: grupo > condições > casos, semântica OR/AND em cada nível, operadores EQUALS etc.
   - expressões $(...) em jq (v1.6) com as funções próprias usadas no catálogo existente
-    (toObject, toString, toLowerCase, toUrlEncoded, toEscapedJson)
+    (toObject, toString, toNumber, toLowerCase, toUpperCase, toUrlEncoded, toEscapedJson)
   - ação Retry numa execução FAILED: retoma do executor que falhou, com o contexto guardado
     ("Working with Executions": execuções FAILED continuam ativas e aceitam Retry)
 
@@ -50,6 +50,7 @@ PRELUDE = (
     'def toObject: if type == "string" then fromjson else . end; '
     'def toString: tostring; def toLowerCase: ascii_downcase; def toUrlEncoded: tostring | @uri; '
     'def toEscapedJson: tojson | .[1:-1]; def toArray: if type == "array" then . else [.] end; '
+    'def toNumber: tonumber; def toUpperCase: ascii_upcase; '
 )
 DELAYS = {"5s": 5, "10s": 10, "15s": 15, "30s": 30, "1m": 60, "2m": 120, "3m": 180}
 INCREMENTAL = ["5s", "10s", "15s", "30s", "1m", "2m", "3m"]
