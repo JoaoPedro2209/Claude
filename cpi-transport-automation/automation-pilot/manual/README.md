@@ -124,6 +124,13 @@ A execução fica **FAILED** e a mensagem diz o que aconteceu. As mais comuns:
 | `Invalid value for field 'commands.configuration.executors.input.environment'. Expected JSON type: String` | O Automation Pilot só aceita texto nos inputs dos executores | `environment` vai como JSON em texto, cada valor com `toEscapedJson`; `timeout` também em texto. O laboratório agora recusa o catálogo se isso voltar a acontecer |
 | `Violation in field '…errorMessages[0].message': tamanho deve ser entre 0 e 256` | O texto de uma mensagem de erro (contando as expressões) passou de 256 caracteres | Mensagem do import encurtada; o gerador e o laboratório recusam mensagem acima de 256 |
 
+## Erros de execução já resolvidos
+
+| Erro | Causa | Correção |
+| --- | --- | --- |
+| `Content Agent recusou a leitura dos pacotes (HTTP 404) … No endpoint GET /v1/contentResources` | O `ManCas` apontava para um Content Agent que não é o de origem | Service key de uma instância **`application`** no subaccount **DEV** |
+| `Script execution failed with exit code '126' … /usr/bin/cut: Argument list too long` (passo BuildExport) | A lista inteira de pacotes do Content Agent ia para uma variável de ambiente do script e passava do limite de 128 KiB | Só o pacote pedido vai para o script (filtro na expressão). O laboratório agora simula o limite e um tenant com 250 pacotes |
+
 ## O que foi testado
 
 O laboratório em `lab/` roda este catálogo (o mesmo JSON que você importa) num emulador do Automation Pilot, com HTTP de verdade contra os simuladores de Content Agent, cTMS e CPI QAS do laboratório do CPI (`../../cpi-iflows/lab/`). Os scripts Node.js rodam no Node 22 de verdade.

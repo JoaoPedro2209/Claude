@@ -49,7 +49,8 @@ import jq
 PRELUDE = (
     'def toObject: if type == "string" then fromjson else . end; '
     'def toString: tostring; def toLowerCase: ascii_downcase; def toUrlEncoded: tostring | @uri; '
-    'def toEscapedJson: tojson | .[1:-1]; def toArray: if type == "array" then . else [.] end; '
+    'def toEscapedJson: if type == "string" then tojson | .[1:-1] else tojson | tojson | .[1:-1] end; '
+    'def toArray: if type == "array" then . else [.] end; def filter(f): map(select(f)); '
     'def toNumber: tonumber; def toUpperCase: ascii_upcase; '
 )
 DELAYS = {"5s": 5, "10s": 10, "15s": 15, "30s": 30, "1m": 60, "2m": 120, "3m": 180}
@@ -121,7 +122,9 @@ def evaluate(value, ctx):
 
 def _jq(expr, ctx):
     try:
-        res = jq.compile(PRELUDE + expr).input_value(ctx).all()
+        # $ do Automation Pilot = dados globais da execução, em qualquer ponto da expressão
+        expr = re.sub(r'\$(?=[.\[])', '$root', expr)
+        res = jq.compile(PRELUDE + ". as $root | " + expr).input_value(ctx).all()
     except Exception as e:
         raise ExecutorFailed("Erro na expressão $(%s): %s" % (expr[:120], str(e)[:200]))
     if not res:
@@ -237,6 +240,10 @@ class Provided:
             path = f.name
         env = {"PATH": os.environ.get("PATH", "")}
         env.update({k: "" if v is None else str(v) for k, v in (inp.get("environment") or {}).items()})
+        # Linux: uma variável de ambiente tem no máximo 128 KiB (MAX_ARG_STRLEN); o tenant falha com 126
+        big = [k for k, v in env.items() if len(v.encode()) > 131072]
+        if big:
+            raise ExecutorFailed("Script execution failed with exit code '126'. /usr/bin/cut: Argument list too long (%s)" % big)
         try:
             p = subprocess.run(["node", path] + [str(x) for x in (inp.get("parameters") or [])],
                                input=inp.get("stdin") or "", capture_output=True, text=True,

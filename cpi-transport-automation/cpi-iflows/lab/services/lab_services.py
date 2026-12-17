@@ -511,6 +511,14 @@ def cas_resources():
     out = []
     if not S["cas"]["cpi_enabled"]:
         return out
+    for n in range(int(S["cas"].get("extra_packages", 0))):   # tenant com muitos pacotes
+        out.append({"resourceID": "guid-extra-%d" % n, "type": "CloudIntegration", "subType": "IntegrationPackage",
+                    "id": "Z_EXTRA_%03d" % n, "name": "Pacote extra %d com um nome razoavelmente longo" % n,
+                    "version": "1.0.%d" % n, "title": "Pacote %d" % n, "vendor": "Bradesco",
+                    "description": "Descrição do pacote %d para ocupar espaço como num tenant real." % n,
+                    "contentUrl": "/IntegrationPackage/Z_EXTRA_%03d" % n, "componentQueryPattern": "?[id={ID}]",
+                    "components": [{"id": "IF_EXTRA_%03d_%02d" % (n, i), "name": "iFlow %d" % i, "type": "iflow",
+                                    "version": "1.0.%d" % i, "exportable": "true", "mandatory": "false"} for i in range(15)]})
     for pkg, p in S["cas"]["packages"].items():
         out.append({"resourceID": p["resourceID"], "type": "CloudIntegration", "subType": "IntegrationPackage",
                     "id": pkg, "name": pkg, "version": "1.0.0", "title": pkg, "vendor": "Bradesco",

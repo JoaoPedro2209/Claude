@@ -80,6 +80,11 @@ def snow_update(alias, status, note, fields="{}", when=None):
                     when=when, progress="Atualizando o chamado: " + (status or "nota"))
 
 
+# Só o pacote pedido vai para o script: a lista inteira do Content Agent estoura o limite de tamanho
+# de variável de ambiente do executor ("Argument list too long", código 126).
+ONLY_PACKAGE = ".GetResources.output.body | toObject | (.contentResources // []) | filter(.id == $.execution.input.packageId)"
+
+
 def env_json(mapping):
     """O Automation Pilot só aceita texto nos inputs dos executores: o environment vai como JSON em texto."""
     return json.dumps({k: "$(%s | toEscapedJson)" % v for k, v in mapping.items()}, ensure_ascii=False)
@@ -185,7 +190,7 @@ execs = [
          autoRetry=retry("GetResources"), errorMessages=http_error("GetResources", "Content Agent recusou a leitura dos pacotes", [200])),
     executor("BuildExport", "scripts-sapcp:ExecuteNodeJsScript:1", {
         "script": script("build-export.js"),
-        "environment": env_json({"RESOURCES": ".GetResources.output.body", "TICKET": ".execution.input.ticketNumber",
+        "environment": env_json({"RESOURCES": ONLY_PACKAGE, "TICKET": ".execution.input.ticketNumber",
                                  "PACKAGE_ID": ".execution.input.packageId", "ARTIFACT_ID": ".execution.input.artifactId",
                                  "VERSION": ".execution.input.version", "SOURCE_NODE": ".cas.sourceNode",
                                  "TRANSPORT_USER": ".cas.transportUser", "CHECK_VERSION": ".execution.input.checkVersion"}),

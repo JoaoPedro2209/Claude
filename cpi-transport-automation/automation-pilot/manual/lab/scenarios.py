@@ -214,6 +214,17 @@ def m13_so_deploy(L):
     L.check("m13", "resumeFrom=DEPLOY: só deploy e checagem", exe.status == "FINISHED" and not L.reqs("cas") and not L.reqs("ctms"), L.msg(exe))
 
 
+def m14_tenant_com_muitos_pacotes(L):
+    # como no tenant real: a lista inteira do Content Agent passa de 128 KiB
+    L.setup({"cas.extra_packages": 250})
+    body = L.engine.provided.http({"url": "http://127.0.0.1:18085/v1/contentResources", "method": "GET", "headers": "{}",
+                                   "clientId": "sb-cas-lab", "clientSecret": "cas-secret",
+                                   "tokenUrl": "http://127.0.0.1:18081/oauth/token"})["body"]
+    L.check("m14", "a lista do simulador passa de 128 KiB", len(body.encode()) > 131072, len(body))
+    exe = L.run()
+    L.check("m14", "só o pacote pedido vai para o script, e o transporte termina", exe.status == "FINISHED", L.msg(exe))
+
+
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
     L = Lab()

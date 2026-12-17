@@ -88,6 +88,11 @@ def input_key(desc, required=True, default=None, allowed=None):
     return k
 
 
+# Só o pacote pedido vai para o script: a lista inteira do Content Agent estoura o limite de tamanho
+# de variável de ambiente do executor ("Argument list too long", código 126).
+ONLY_PACKAGE = ".GetResources.output.body | toObject | (.contentResources // []) | filter(.id == $.execution.input.packageId)"
+
+
 def env_json(mapping):
     """O Automation Pilot só aceita texto nos inputs dos executores: o environment vai como JSON em texto.
     Cada valor passa por toEscapedJson para que aspas e quebras de linha não quebrem esse JSON.
@@ -146,7 +151,7 @@ execs = [
          errorMessages=http_error("GetResources", "Content Agent recusou a leitura dos pacotes", [200])),
     executor("BuildExport", "scripts-sapcp:ExecuteNodeJsScript:1", {
         "script": script("build-export.js"),
-        "environment": env_json({"RESOURCES": ".GetResources.output.body", "DESCRIPTION": ".execution.input.description",
+        "environment": env_json({"RESOURCES": ONLY_PACKAGE, "DESCRIPTION": ".execution.input.description",
                                  "PACKAGE_ID": ".execution.input.packageId", "ARTIFACT_ID": ".execution.input.artifactId",
                                  "VERSION": ".execution.input.version", "SOURCE_NODE": ".cas.sourceNode",
                                  "TRANSPORT_USER": ".cas.transportUser", "CHECK_VERSION": ".execution.input.checkVersion"}),
