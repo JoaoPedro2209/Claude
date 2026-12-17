@@ -296,11 +296,10 @@ def Message buildExportRequest(Message message) {
     String wanted = prop(message, "VERSION")
     message.setBody("")
 
-    def resource = list.find { r ->
-        ((r.type ?: "") as String).equalsIgnoreCase("CloudIntegration") &&
-        (!r.subType || (r.subType as String).equalsIgnoreCase("IntegrationPackage")) &&
-        (r.id as String) == pkg
-    }
+    // O tipo não barra: o tenant real devolve subType "package" (não "IntegrationPackage"). Só desempata
+    // quando o mesmo ID aparece em mais de um tipo de conteúdo.
+    def hits = list.findAll { r -> (r.id as String) == pkg }
+    def resource = hits.find { r -> ((r.type ?: "") as String).replaceAll(/[\s_-]/, "").equalsIgnoreCase("CloudIntegration") } ?: (hits ? hits[0] : null)
     if (!resource) {
         fail(message, "O pacote " + pkg + " não aparece no Content Agent de DEV (GET /v1/contentResources). " +
                       "Confira o ID técnico do pacote e se o tipo Cloud Integration está ativo no Content Agent.")

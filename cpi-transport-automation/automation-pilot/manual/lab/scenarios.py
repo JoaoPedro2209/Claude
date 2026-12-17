@@ -241,6 +241,20 @@ def m15_pacote_pelo_nome_e_diagnostico(L):
     L.check("m15", "lista vazia: a mensagem aponta o tipo Cloud Integration", "0 pacote(s)" in m and "Cloud Integration" in m, m)
 
 
+def m16_rotulos_do_tenant_real(L):
+    # o tenant do Bradesco devolveu subType "package" para o TesteJP (execução de 17/12)
+    L.setup({"cas.subtype_label": "package", "cas.type_label": "Cloud Integration"})
+    exe = L.run()
+    body = json.loads(L.exports()[0]["body"]) if L.exports() else {}
+    L.check("m16", "subType 'package' e tipo com espaço: o pacote é achado e vai até o fim", exe.status == "FINISHED", L.msg(exe))
+    L.check("m16", "o export devolve o tipo e o subType exatamente como o Content Agent listou",
+            body.get("contentResources", [{}])[0].get("subType") == "package"
+            and body["contentResources"][0].get("type") == "Cloud Integration", body)
+    exe = L.run(artifactId="IFLOW_QUE_NAO_EXISTE")
+    m = L.msg(exe)
+    L.check("m16", "iFlow errado: a mensagem lista os componentes do pacote", exe.status == "FAILED" and "componente(s)" in m, m)
+
+
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
     L = Lab()

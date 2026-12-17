@@ -112,7 +112,7 @@ def reset(cfg=None):
             # ---------------- Content Agent (hipotético)
             # Content Agent de DEV: pacotes -> iFlows -> versão salva em DEV
             "cas": {"operations": {}, "export_polls": 1, "config_delay_polls": 0, "export_result": "FINISHED",
-                    "forward_delay": 0, "cpi_enabled": True, "pending_trs": [],
+                    "forward_delay": 0, "cpi_enabled": True, "type_label": "CloudIntegration", "subtype_label": "IntegrationPackage", "pending_trs": [],
                     "packages": {"Z_PEDIDOS": {"resourceID": "5f1c-guid-pedidos",
                                                "iflows": {"IF_Pedidos_SAP": "1.0.3", "IF_Outro_Do_Pacote": "2.1.0"}}}},
         })
@@ -520,7 +520,8 @@ def cas_resources():
                     "components": [{"id": "IF_EXTRA_%03d_%02d" % (n, i), "name": "iFlow %d" % i, "type": "iflow",
                                     "version": "1.0.%d" % i, "exportable": "true", "mandatory": "false"} for i in range(15)]})
     for pkg, p in S["cas"]["packages"].items():
-        out.append({"resourceID": p["resourceID"], "type": "CloudIntegration", "subType": "IntegrationPackage",
+        out.append({"resourceID": p["resourceID"], "type": S["cas"].get("type_label", "CloudIntegration"),
+                    "subType": S["cas"].get("subtype_label", "IntegrationPackage"),
                     "id": pkg, "name": pkg, "version": "1.0.0", "title": pkg, "vendor": "Bradesco",
                     "contentUrl": "/IntegrationPackage/" + pkg, "componentQueryPattern": "?[id={ID}]",
                     "components": [{"id": i, "name": i, "type": "iflow", "version": v, "exportable": "true",
@@ -550,7 +551,7 @@ def cas(handler, method, path, params, body):
             return cas_error(handler, 422, "UNPROCESSABLE", "Nó de origem não existe no cTMS: " + str(data.get("sourceNode")))
         res = data["contentResources"][0]
         pkg = next((k for k, p in c["packages"].items() if p["resourceID"] == res.get("resourceID")), None)
-        if not pkg or res.get("type") != "CloudIntegration":
+        if not pkg or res.get("type") != c.get("type_label", "CloudIntegration"):
             return cas_error(handler, 422, "UNPROCESSABLE", "Recurso não encontrado: " + str(res.get("resourceID")))
         comps = res.get("components") or []
         if any(cp.get("id") not in c["packages"][pkg]["iflows"] for cp in comps):

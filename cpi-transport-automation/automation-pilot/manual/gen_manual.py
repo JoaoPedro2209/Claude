@@ -94,7 +94,7 @@ def input_key(desc, required=True, default=None, allowed=None):
 ONLY_PACKAGE = (".GetResources.output.body | toObject | (.contentResources // []) | "
                 "filter(.id == $.execution.input.packageId or .name == $.execution.input.packageId)")
 # Resumo para o diagnóstico quando o pacote não é achado: campos da resposta e [id, nome, tipo] de cada pacote.
-PKG_SUMMARY = ".GetResources.output.body | toObject | (.contentResources // []) | map([.id, .name, .subType])"
+PKG_SUMMARY = ".GetResources.output.body | toObject | (.contentResources // []) | map([.id, .name, .type, .subType])"
 TOP_KEYS = ".GetResources.output.body | toObject | keys"
 
 
