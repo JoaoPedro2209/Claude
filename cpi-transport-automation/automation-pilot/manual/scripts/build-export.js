@@ -69,7 +69,7 @@ if ((e.CHECK_VERSION || "true") !== "false" && e.VERSION !== "active" && devVers
 }
 const body = {
   exportMode: "TransportManagementService",
-  requestor: "Transporte CPI manual (Automation Pilot)",
+  requestor: "Automation Pilot - transporte manual CPI",   // só letras, espaços, _ e - (o Content Agent recusa o resto)
   sourceNode: e.SOURCE_NODE,
   description: (DESC + " - " + e.ARTIFACT_ID + " " + e.VERSION).substring(0, 250),
   contentResources: [{

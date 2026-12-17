@@ -553,6 +553,10 @@ def cas(handler, method, path, params, body):
             return cas_error(handler, 400, "BAD_REQUEST", "Corpo não é JSON")
         if not data.get("exportMode") or not data.get("contentResources"):
             return cas_error(handler, 400, "BAD_REQUEST", "exportMode e contentResources são obrigatórios")
+        if data.get("requestor") is not None and not re.match(r"^[A-Za-z _-]*$", str(data["requestor"])):
+            # mesma resposta do Content Agent real (execução de 17/12)
+            return handler.reply(400, {"message": "requestor: Allowed values are alphabets, spaces and [_,-] symbols. ",
+                                       "timestamp": now_utc().isoformat(), "code": 400})
         if data["exportMode"] != "TransportManagementService":
             return cas_error(handler, 422, "UNPROCESSABLE", "exportMode desconhecido: " + str(data["exportMode"]))
         if data.get("sourceNode") != "DEV":
