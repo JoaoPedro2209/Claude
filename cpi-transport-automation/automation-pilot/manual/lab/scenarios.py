@@ -225,6 +225,22 @@ def m14_tenant_com_muitos_pacotes(L):
     L.check("m14", "só o pacote pedido vai para o script, e o transporte termina", exe.status == "FINISHED", L.msg(exe))
 
 
+def m15_pacote_pelo_nome_e_diagnostico(L):
+    L.setup({"cas.extra_packages": 5})
+    exe = L.run(packageId="Pacote extra 3 com um nome razoavelmente longo", artifactId="IF_EXTRA_003_02", version="1.0.2")
+    body = json.loads(L.exports()[0]["body"]) if L.exports() else {}
+    # os pacotes extras do simulador existem só na listagem; basta conferir o corpo do export
+    L.check("m15", "pacote informado pelo nome é achado e o export usa o ID técnico",
+            body.get("contentResources", [{}])[0].get("id") == "Z_EXTRA_003", (L.msg(exe), body))
+    exe = L.run(packageId="extra_00")
+    m = L.msg(exe)
+    L.check("m15", "pacote errado: a mensagem lista os campos da resposta e os pacotes parecidos",
+            exe.status == "FAILED" and "contentResources" in m and "Z_EXTRA_000" in m and "Parecidos" in m, m)
+    L.setup({"cas.cpi_enabled": False})
+    m = L.msg(L.run())
+    L.check("m15", "lista vazia: a mensagem aponta o tipo Cloud Integration", "0 pacote(s)" in m and "Cloud Integration" in m, m)
+
+
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
     L = Lab()

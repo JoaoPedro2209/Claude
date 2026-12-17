@@ -4,7 +4,8 @@
  * versão em DEV e monta o corpo do POST /v1/contentResources/export (só o iFlow informado).
  * Roda no comando scripts-sapcp:ExecuteNodeJsScript:1 do Automation Pilot.
  *
- * environment: RESOURCES (corpo da resposta), DESCRIPTION, PACKAGE_ID, ARTIFACT_ID, VERSION,
+ * environment: RESOURCES (só o pacote pedido, já filtrado no catálogo), PKG_SUMMARY ([id, nome, tipo] de
+ *              todos os pacotes, para o diagnóstico), TOP_KEYS (campos da resposta), DESCRIPTION, PACKAGE_ID, ARTIFACT_ID, VERSION,
  *              SOURCE_NODE, TRANSPORT_USER (opcional), CHECK_VERSION ("true"/"false")
  * Saída (última linha, JSON): {"ok":true,"body":"<corpo do export>","devVersion":"..."}
  *                           ou {"ok":false,"message":"..."}  — sempre com código 0;
@@ -17,7 +18,8 @@ const fail = (m) => done({ ok: false, message: m });
 
 const ID = /^[A-Za-z0-9_.\-]{1,120}$/;
 if (!ID.test(e.ARTIFACT_ID || "")) fail("Campos inválidos: ID do iFlow '" + (e.ARTIFACT_ID || "") + "'");
-if (!ID.test(e.PACKAGE_ID || "")) fail("Campos inválidos: ID do pacote '" + (e.PACKAGE_ID || "") + "'");
+// o pacote pode vir pelo nome (com espaços); só barra vazio, longo demais ou caractere de controle
+if (!/^[^\u0000-\u001f"]{1,200}$/.test(e.PACKAGE_ID || "") || !String(e.PACKAGE_ID).trim()) fail("Campos inválidos: ID do pacote '" + (e.PACKAGE_ID || "") + "'");
 if (!/^(\d+(\.\d+){1,3}|active)$/.test(e.VERSION || "")) fail("Campos inválidos: Versão '" + (e.VERSION || "") + "'");
 const DESC = String(e.DESCRIPTION || "").trim() || "Automation Pilot";
 if (!e.SOURCE_NODE) fail("[TRP-CONFIG] sourceNode vazio no input do catálogo");
@@ -28,9 +30,25 @@ try {
   list = Array.isArray(b) ? b : (b.contentResources || b.value || b.results || []);
 } catch (err) { fail("Resposta do Content Agent não é JSON: " + String(e.RESOURCES || "").substring(0, 150)); }
 
-const res = list.find((r) => String(r.type || "").toLowerCase() === "cloudintegration" &&
-  (!r.subType || String(r.subType).toLowerCase() === "integrationpackage") && String(r.id) === e.PACKAGE_ID);
-if (!res) fail("O pacote " + e.PACKAGE_ID + " não aparece no Content Agent de DEV (GET /v1/contentResources). Confira o ID técnico do pacote e se o tipo Cloud Integration está ativo no Content Agent.");
+// ID técnico ou nome; tipo comparado sem maiúsculas nem espaços ("CloudIntegration" / "Cloud Integration")
+const norm = (v) => String(v || "").toLowerCase().replace(/[\s_-]/g, "");
+const res = list.find((r) => (!r.type || norm(r.type) === "cloudintegration") &&
+  (!r.subType || norm(r.subType) === "integrationpackage") &&
+  (String(r.id) === e.PACKAGE_ID || String(r.name) === e.PACKAGE_ID));
+if (!res) {
+  // Diz o que o Content Agent devolveu, para não precisar abrir o output do passo anterior
+  let summary = [], keys = [];
+  try { summary = JSON.parse(e.PKG_SUMMARY || "[]"); } catch (err) { /* sem resumo */ }
+  try { keys = JSON.parse(e.TOP_KEYS || "[]"); } catch (err) { /* sem campos */ }
+  const wanted = String(e.PACKAGE_ID).toLowerCase();
+  const near = summary.filter((p) => (p || []).some((v) => String(v || "").toLowerCase().includes(wanted)));
+  const show = (near.length ? near : summary).slice(0, 12)
+    .map((p) => (p || []).filter((v) => v !== null && v !== undefined && v !== "").join(" / ")).join("; ");
+  fail("O pacote " + e.PACKAGE_ID + " não aparece no Content Agent de DEV. " +
+       "A resposta tem os campos [" + keys.join(", ") + "] e " + summary.length + " pacote(s)" +
+       (summary.length ? (near.length ? ". Parecidos (id / nome / tipo): " : ". Primeiros (id / nome / tipo): ") + show : "") +
+       ". Use o ID técnico (o que aparece na URL do pacote no CPI). Se a lista vier vazia, o tipo Cloud Integration não está ativo no Content Agent de DEV.");
+}
 const comp = (res.components || []).find((c) => String(c.id) === e.ARTIFACT_ID);
 if (!comp) fail("O iFlow " + e.ARTIFACT_ID + " não aparece dentro do pacote " + e.PACKAGE_ID + " no Content Agent de DEV.");
 const exportable = comp.exportable ?? comp.isExportable;

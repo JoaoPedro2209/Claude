@@ -82,7 +82,12 @@ def snow_update(alias, status, note, fields="{}", when=None):
 
 # Só o pacote pedido vai para o script: a lista inteira do Content Agent estoura o limite de tamanho
 # de variável de ambiente do executor ("Argument list too long", código 126).
-ONLY_PACKAGE = ".GetResources.output.body | toObject | (.contentResources // []) | filter(.id == $.execution.input.packageId)"
+# Aceita o ID técnico ou o nome do pacote; o corpo do export sempre usa o ID técnico devolvido.
+ONLY_PACKAGE = (".GetResources.output.body | toObject | (.contentResources // []) | "
+                "filter(.id == $.execution.input.packageId or .name == $.execution.input.packageId)")
+# Resumo para o diagnóstico quando o pacote não é achado: campos da resposta e [id, nome, tipo] de cada pacote.
+PKG_SUMMARY = ".GetResources.output.body | toObject | (.contentResources // []) | map([.id, .name, .subType])"
+TOP_KEYS = ".GetResources.output.body | toObject | keys"
 
 
 def env_json(mapping):
@@ -190,7 +195,7 @@ execs = [
          autoRetry=retry("GetResources"), errorMessages=http_error("GetResources", "Content Agent recusou a leitura dos pacotes", [200])),
     executor("BuildExport", "scripts-sapcp:ExecuteNodeJsScript:1", {
         "script": script("build-export.js"),
-        "environment": env_json({"RESOURCES": ONLY_PACKAGE, "TICKET": ".execution.input.ticketNumber",
+        "environment": env_json({"RESOURCES": ONLY_PACKAGE, "PKG_SUMMARY": PKG_SUMMARY, "TOP_KEYS": TOP_KEYS, "TICKET": ".execution.input.ticketNumber",
                                  "PACKAGE_ID": ".execution.input.packageId", "ARTIFACT_ID": ".execution.input.artifactId",
                                  "VERSION": ".execution.input.version", "SOURCE_NODE": ".cas.sourceNode",
                                  "TRANSPORT_USER": ".cas.transportUser", "CHECK_VERSION": ".execution.input.checkVersion"}),

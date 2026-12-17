@@ -130,6 +130,7 @@ A execução fica **FAILED** e a mensagem diz o que aconteceu. As mais comuns:
 | --- | --- | --- |
 | `Content Agent recusou a leitura dos pacotes (HTTP 404) … No endpoint GET /v1/contentResources` | O `ManCas` apontava para um Content Agent que não é o de origem | Service key de uma instância **`application`** no subaccount **DEV** |
 | `Script execution failed with exit code '126' … /usr/bin/cut: Argument list too long` (passo BuildExport) | A lista inteira de pacotes do Content Agent ia para uma variável de ambiente do script e passava do limite de 128 KiB | Só o pacote pedido vai para o script (filtro na expressão). O laboratório agora simula o limite e um tenant com 250 pacotes |
+| `O pacote TesteJP não aparece no Content Agent de DEV` (passo BuildExport) | O valor de `packageId` não bateu com o `id` de nenhum pacote da resposta (em geral o nome foi informado no lugar do ID técnico) | `packageId` aceita o ID técnico ou o nome do pacote. Se ainda assim não achar, a própria mensagem de erro lista os campos da resposta e os pacotes parecidos (id / nome / tipo); lista vazia = tipo Cloud Integration inativo no Content Agent de DEV |
 
 ## O que foi testado
 
