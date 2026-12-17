@@ -328,11 +328,16 @@ def Message buildExportRequest(Message message) {
         return message
     }
 
-    // Pacote e iFlow vão exatamente como o GET /v1/contentResources devolveu (todos os campos), trocando só a
-    // lista de componentes pelo iFlow do chamado. Montar à mão deixou de fora campos que o tenant real exige.
-    Map comp = new LinkedHashMap(component as Map) + [isExportable: true]
-    Map res = new LinkedHashMap(resource as Map) + [name: resource.name ?: resource.id,
-               subType: resource.subType ?: "IntegrationPackage", components: [comp]]
+    // Só os campos do esquema (ContentExportRequest). type e subType no formato técnico: a listagem do tenant
+    // devolve rótulos de tela ("Cloud Integration", "package"), e o esquema do export não aceita espaço.
+    String apiType = ((resource.type ?: "CloudIntegration") as String).replaceAll(/\s+/, "")
+    String sub = ((resource.subType ?: "") as String).replaceAll(/\s+/, "")
+    String apiSubType = (!sub || sub.equalsIgnoreCase("package")) ? "IntegrationPackage" : sub
+    Map comp = [id: component.id, name: component.name ?: component.id, type: component.type ?: "iflow",
+                version: component.version ?: wanted, isExportable: true]
+    Map res = [resourceID: resource.resourceID, name: resource.name ?: resource.id, type: apiType,
+               subType: apiSubType, id: resource.id, version: resource.version,
+               components: [comp]].findAll { k, v -> v != null && v != "" }
     Map req = [
         exportMode      : prop(message, "CAS_EXPORT_MODE") ?: "TransportManagementService",
         requestor       : "Transporte automatico CPI",

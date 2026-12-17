@@ -247,9 +247,9 @@ def m16_rotulos_do_tenant_real(L):
     exe = L.run()
     body = json.loads(L.exports()[0]["body"]) if L.exports() else {}
     L.check("m16", "subType 'package' e tipo com espaço: o pacote é achado e vai até o fim", exe.status == "FINISHED", L.msg(exe))
-    L.check("m16", "o export devolve o tipo e o subType exatamente como o Content Agent listou",
-            body.get("contentResources", [{}])[0].get("subType") == "package"
-            and body["contentResources"][0].get("type") == "Cloud Integration", body)
+    L.check("m16", "rótulos de tela da listagem vão no formato técnico do esquema (CloudIntegration / IntegrationPackage)",
+            body.get("contentResources", [{}])[0].get("subType") == "IntegrationPackage"
+            and body["contentResources"][0].get("type") == "CloudIntegration", body)
     exe = L.run(artifactId="IFLOW_QUE_NAO_EXISTE")
     m = L.msg(exe)
     L.check("m16", "iFlow errado: a mensagem lista os componentes do pacote", exe.status == "FAILED" and "componente(s)" in m, m)

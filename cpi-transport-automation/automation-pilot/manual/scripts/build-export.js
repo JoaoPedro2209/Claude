@@ -67,17 +67,26 @@ if ((e.CHECK_VERSION || "true") !== "false" && e.VERSION !== "active" && devVers
   fail("O iFlow " + e.ARTIFACT_ID + " está na versão " + comp.version + " em DEV, mas a execução pede " + e.VERSION +
        ". Salve a versão " + e.VERSION + " em DEV (Save as version) ou abra o chamado com a versão certa.");
 }
+// Rótulo de tela -> valor técnico do esquema do export
+function apiType(t) { return String(t || "CloudIntegration").replace(/\s+/g, ""); }
+function apiSubType(s) {
+  const v = String(s || "").replace(/\s+/g, "");
+  return (!v || v.toLowerCase() === "package") ? "IntegrationPackage" : v;
+}
+
 const body = {
   exportMode: "TransportManagementService",
   requestor: "Automation Pilot - transporte manual CPI",   // só letras, espaços, _ e - (o Content Agent recusa o resto)
   sourceNode: e.SOURCE_NODE,
   description: (DESC + " - " + e.ARTIFACT_ID + " " + e.VERSION).substring(0, 250),
-  // Pacote e iFlow vão exatamente como o GET /v1/contentResources devolveu (todos os campos), trocando só a
-  // lista de componentes pelo iFlow pedido. Montar à mão deixou de fora campos que o tenant real exige.
-  contentResources: [Object.assign({}, res, {
-    name: res.name || res.id, subType: res.subType || "IntegrationPackage",
-    components: [Object.assign({}, comp, { isExportable: true })],
-  })],
+  // Só os campos do esquema (ContentExportRequest no api.sap.com). type e subType vão no formato técnico:
+  // a listagem do tenant devolve rótulos de tela ("Cloud Integration", "package"), mas o esquema do export
+  // não aceita espaço e usa CloudIntegration / IntegrationPackage.
+  contentResources: [{
+    resourceID: res.resourceID, name: res.name || res.id, type: apiType(res.type), subType: apiSubType(res.subType),
+    id: res.id, version: res.version,
+    components: [{ id: comp.id, name: comp.name || comp.id, type: comp.type || "iflow", version: comp.version || e.VERSION, isExportable: true }],
+  }],
 };
 if (e.TRANSPORT_USER) body.transportUser = e.TRANSPORT_USER;
 done({ ok: true, body: JSON.stringify(body), devVersion });
