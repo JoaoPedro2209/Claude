@@ -305,9 +305,14 @@ def Message buildExportRequest(Message message) {
                       "Confira o ID técnico do pacote e se o tipo Cloud Integration está ativo no Content Agent.")
         return message
     }
-    def component = ((resource.components ?: []) as List).find { c -> (c.id as String) == art }
+    // No tenant real o id do componente é um GUID do Content Agent; o ID do iFlow no CPI vem no nome.
+    List comps = (resource.components ?: []) as List
+    def component = comps.find { c -> (c.id as String) == art } ?: comps.find { c -> (c.name as String) == art } ?:
+            comps.find { c -> ["technicalName", "artifactId", "title"].any { k -> c[k] != null && (c[k] as String) == art } }
     if (!component) {
-        fail(message, "O iFlow " + art + " não aparece dentro do pacote " + pkg + " no Content Agent de DEV.")
+        String have = comps.take(12).collect { c -> [c.id, c.name, c.type, c.version].findAll { it }.join(" / ") }.join("; ")
+        fail(message, "O iFlow " + art + " não aparece dentro do pacote " + pkg + " no Content Agent de DEV. O pacote veio com " +
+                      comps.size() + " componente(s) (id / nome / tipo / versão)" + (have ? ": " + have : "") + ".")
         return message
     }
     def exportable = component.exportable ?: component.isExportable

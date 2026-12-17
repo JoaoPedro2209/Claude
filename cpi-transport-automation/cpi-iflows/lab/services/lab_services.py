@@ -21,6 +21,7 @@ ignorados em silêncio, filtros inválidos, 404 logo após o deploy), mas NÃO s
 o teste no tenant de verdade. Ver lab/README.md.
 """
 import base64
+import hashlib
 import json
 import re
 import sys
@@ -507,6 +508,13 @@ def cas_error(handler, status, code, message):
     handler.reply(status, {"code": code, "message": message, "timestamp": now_utc().isoformat()})
 
 
+def comp_id(iflow):
+    """Como o tenant real: com guid_component_ids o id do componente é um GUID e o ID do iFlow fica no nome."""
+    if S["cas"].get("guid_component_ids"):
+        return hashlib.md5(iflow.encode()).hexdigest()
+    return iflow
+
+
 def cas_resources():
     out = []
     if not S["cas"]["cpi_enabled"]:
@@ -524,8 +532,8 @@ def cas_resources():
                     "subType": S["cas"].get("subtype_label", "IntegrationPackage"),
                     "id": pkg, "name": pkg, "version": "1.0.0", "title": pkg, "vendor": "Bradesco",
                     "contentUrl": "/IntegrationPackage/" + pkg, "componentQueryPattern": "?[id={ID}]",
-                    "components": [{"id": i, "name": i, "type": "iflow", "version": v, "exportable": "true",
-                                    "mandatory": "false"} for i, v in p["iflows"].items()]})
+                    "components": [{"id": comp_id(i), "name": i, "type": S["cas"].get("component_type", "iflow"),
+                                    "version": v, "exportable": "true", "mandatory": "false"} for i, v in p["iflows"].items()]})
     return out
 
 
@@ -554,13 +562,14 @@ def cas(handler, method, path, params, body):
         if not pkg or res.get("type") != c.get("type_label", "CloudIntegration"):
             return cas_error(handler, 422, "UNPROCESSABLE", "Recurso não encontrado: " + str(res.get("resourceID")))
         comps = res.get("components") or []
-        if any(cp.get("id") not in c["packages"][pkg]["iflows"] for cp in comps):
+        if any(cp.get("id") not in [comp_id(i) for i in c["packages"][pkg]["iflows"]] for cp in comps):
             return cas_error(handler, 422, "UNPROCESSABLE", "Componente não existe no pacote")
         aid = "act-%d" % next_id()
         c["operations"][aid] = {"activityId": aid, "processId": "p-" + aid, "processType": "Export",
                                 "startedAt": now_utc().isoformat(), "state": "RUNNING", "progress": 0,
                                 "polls": 0, "cfg_polls": 0, "data": data, "pkg": pkg,
-                                "iflows": [cp["id"] for cp in comps] or list(c["packages"][pkg]["iflows"]),
+                                "iflows": [next(i for i in c["packages"][pkg]["iflows"] if comp_id(i) == cp["id"]) for cp in comps]
+                                          or list(c["packages"][pkg]["iflows"]),
                                 "tr": None, "messages": None}
         op = c["operations"][aid]
         return handler.reply(200, {k: op[k] for k in ("activityId", "processId", "processType", "startedAt", "state", "progress")})

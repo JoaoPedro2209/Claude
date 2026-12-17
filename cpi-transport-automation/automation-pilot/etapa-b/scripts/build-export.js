@@ -49,12 +49,16 @@ if (!res) {
        (summary.length ? (near.length ? ". Parecidos (id / nome / tipo): " : ". Primeiros (id / nome / tipo): ") + show : "") +
        ". Use o ID técnico (o que aparece na URL do pacote no CPI). Se a lista vier vazia, o tipo Cloud Integration não está ativo no Content Agent de DEV.");
 }
-const comp = (res.components || []).find((c) => String(c.id) === e.ARTIFACT_ID);
+// No tenant real o id do componente é um GUID do Content Agent; o ID do iFlow no CPI vem no nome.
+// Procura pelo id e, se não achar, pelo nome (ou outro campo de identificação que vier).
+const comps = res.components || [];
+const comp = comps.find((c) => String(c.id) === e.ARTIFACT_ID) ||
+  comps.find((c) => String(c.name) === e.ARTIFACT_ID) ||
+  comps.find((c) => ["technicalName", "artifactId", "title"].some((k) => c[k] !== undefined && String(c[k]) === e.ARTIFACT_ID));
 if (!comp) {
-  const have = (res.components || []).slice(0, 15).map((c) => c.id + " (" + (c.type || "?") + " " + (c.version || "?") + ")").join("; ");
+  const have = comps.slice(0, 12).map((c) => [c.id, c.name, c.type, c.version].filter((v) => v !== undefined && v !== null && v !== "").join(" / ")).join("; ");
   fail("O iFlow " + e.ARTIFACT_ID + " não aparece dentro do pacote " + e.PACKAGE_ID + " no Content Agent de DEV. " +
-       "O pacote veio com " + (res.components || []).length + " componente(s)" + (have ? ": " + have : "") +
-       ". Use o ID do iFlow (o que aparece na URL do iFlow no CPI), não o nome.");
+       "O pacote veio com " + comps.length + " componente(s) (id / nome / tipo / versão)" + (have ? ": " + have : "") + ".");
 }
 const exportable = comp.exportable ?? comp.isExportable;
 if (exportable !== undefined && String(exportable).toLowerCase() === "false") fail("O Content Agent marca o iFlow " + e.ARTIFACT_ID + " como não exportável.");

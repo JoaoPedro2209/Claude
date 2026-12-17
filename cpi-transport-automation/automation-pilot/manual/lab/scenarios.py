@@ -255,6 +255,16 @@ def m16_rotulos_do_tenant_real(L):
     L.check("m16", "iFlow errado: a mensagem lista os componentes do pacote", exe.status == "FAILED" and "componente(s)" in m, m)
 
 
+def m17_componente_com_guid(L):
+    # tenant real (execução de 17/12): componente com id GUID, tipo "IFlow" e o ID do iFlow no nome
+    L.setup({"cas.subtype_label": "package", "cas.guid_component_ids": True, "cas.component_type": "IFlow"})
+    exe = L.run()
+    body = json.loads(L.exports()[0]["body"]) if L.exports() else {}
+    cp = body.get("contentResources", [{}])[0].get("components", [{}])[0]
+    L.check("m17", "iFlow achado pelo nome quando o id é GUID, e vai até o deploy", exe.status == "FINISHED", L.msg(exe))
+    L.check("m17", "o export manda o GUID do componente (não o ID do CPI)", len(cp.get("id", "")) == 32 and cp.get("type") == "IFlow", cp)
+
+
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
     L = Lab()
