@@ -265,6 +265,17 @@ def m17_componente_com_guid(L):
     L.check("m17", "o export manda o GUID do componente (não o ID do CPI)", len(cp.get("id", "")) == 32 and cp.get("type") == "IFlow", cp)
 
 
+def m18_variantes_do_export(L):
+    L.setup()
+    L.run(exportVariant="NAME")
+    b = json.loads(L.exports()[-1]["body"]) if L.exports() else {}
+    L.check("m18", "NAME: o id do componente vai como o ID do CPI", b.get("contentResources", [{}])[0].get("components", [{}])[0].get("id") == BASE["artifactId"], b)
+    L.setup()
+    L.run(exportVariant="PACKAGE")
+    b = json.loads(L.exports()[-1]["body"]) if L.exports() else {}
+    L.check("m18", "PACKAGE: export do pacote sem a lista de componentes", "components" not in b.get("contentResources", [{}])[0], b)
+
+
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
     L = Lab()

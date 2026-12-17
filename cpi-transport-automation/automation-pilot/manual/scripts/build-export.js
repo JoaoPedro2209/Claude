@@ -88,5 +88,10 @@ const body = {
     components: [{ id: comp.id, name: comp.name || comp.id, type: comp.type || "iflow", version: comp.version || e.VERSION, isExportable: true }],
   }],
 };
+// Variantes para isolar o "id: should not be empty" do tenant real:
+// NAME = ID do iFlow no CPI no lugar do GUID; PACKAGE = pacote inteiro, sem a lista de componentes
+const variant = String(e.EXPORT_VARIANT || "GUID").toUpperCase();
+if (variant === "NAME") body.contentResources[0].components[0].id = e.ARTIFACT_ID;
+if (variant === "PACKAGE") delete body.contentResources[0].components;
 if (e.TRANSPORT_USER) body.transportUser = e.TRANSPORT_USER;
 done({ ok: true, body: JSON.stringify(body), devVersion });
