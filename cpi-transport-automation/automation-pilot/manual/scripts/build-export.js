@@ -72,11 +72,12 @@ const body = {
   requestor: "Automation Pilot - transporte manual CPI",   // só letras, espaços, _ e - (o Content Agent recusa o resto)
   sourceNode: e.SOURCE_NODE,
   description: (DESC + " - " + e.ARTIFACT_ID + " " + e.VERSION).substring(0, 250),
-  contentResources: [{
-    resourceID: res.resourceID, name: res.name || res.id, type: res.type, subType: res.subType || "IntegrationPackage",
-    id: res.id, version: res.version,
-    components: [{ id: comp.id, name: comp.name || comp.id, type: comp.type || "iflow", version: comp.version || e.VERSION, isExportable: true }],
-  }],
+  // Pacote e iFlow vão exatamente como o GET /v1/contentResources devolveu (todos os campos), trocando só a
+  // lista de componentes pelo iFlow pedido. Montar à mão deixou de fora campos que o tenant real exige.
+  contentResources: [Object.assign({}, res, {
+    name: res.name || res.id, subType: res.subType || "IntegrationPackage",
+    components: [Object.assign({}, comp, { isExportable: true })],
+  })],
 };
 if (e.TRANSPORT_USER) body.transportUser = e.TRANSPORT_USER;
 done({ ok: true, body: JSON.stringify(body), devVersion });

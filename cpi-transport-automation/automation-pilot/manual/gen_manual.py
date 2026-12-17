@@ -168,7 +168,8 @@ execs = [
     http("Export", "cas", "$(.cas.url)/v1/contentResources/export", "POST",
          "$(.BuildExport.output.result | last | toObject | .body)", when=when_input_in(EXPORT),
          progress="Exportando o iFlow para o cTMS", validate=status_is("Export", [200, 201, 202]),
-         autoRetry=retry("Export"), errorMessages=http_error("Export", "Content Agent recusou o export", [200, 201, 202])),
+         autoRetry=retry("Export"), errorMessages=[{"message": "Content Agent recusou o export (HTTP $(.Export.output.status)): $(.Export.output.body // \"\" | toString) Corpo enviado: $(.BuildExport.output.result | last | toObject | .body)",
+                        "when": http_error("Export", "", [200, 201, 202])[0]["when"]}]),
     http("WaitExport", "cas", "$(.cas.url)/v1/operations/$(%s | toUrlEncoded)" % ACTIVITY,
          when=when_input_in(EXPORT), initialDelay="15s", progress="Aguardando o export",
          repeat={"maxCount": 30, "delay": "30s", "failOnMaxCount": True, "until": group(cond(case(
