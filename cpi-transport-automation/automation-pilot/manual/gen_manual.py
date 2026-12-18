@@ -143,6 +143,8 @@ ACTIVITY = "(.Export.output.body | toObject | .activityId | toString)"
 EXPORT, IMPORT = ["EXPORT"], ["EXPORT", "IMPORT"]
 RUNTIME = "(.WaitDeploy.output.body // \"{}\" | toObject | .d // {})"
 DEPLOYED_ON = "(%s | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber)" % RUNTIME
+QAS_PKG = "(.PickPackage.output.result | last | toObject | .id)"
+IFLOW_ID = "(.PickIflow.output.result | last | toObject | .id)"
 DEPLOY_SINCE = "(.DeployClock.output.result | last | toObject | .since)"
 # DeployedOn vem em ISO UTC sem "Z" no tenant real; comparação de texto com o "since" do DeployClock
 FRESH = "$(((%s | .DeployedOn // \"\") >= %s) | toString)" % (RUNTIME, DEPLOY_SINCE)
@@ -210,12 +212,37 @@ execs = [
          autoRetry=retry("WaitImport"),
          errorMessages=[{"message": "Import com status $(.WaitImport.output.body | toObject | .status) no cTMS (falhou ou não terminou em 15 min). Veja o log da ação (actionId no output da execução).",
                          "when": group(cond(case("$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "NOT_EQUALS", DONE_IMPORT, sem="AND")))}]),
+    # O deploy e o runtime só aceitam o ID técnico; o DS costuma mandar o nome de tela. Resolve os dois no CPI de QAS.
+    http("QasPackages", "qas", "$(.qas.apiUrl)/api/v1/IntegrationPackages", progress="Lendo os pacotes do CPI de QAS",
+         validate=status_is("QasPackages", [200]), autoRetry=retry("QasPackages"),
+         errorMessages=http_error("QasPackages", "CPI QAS recusou a lista de pacotes (a chave precisa de WorkspacePackagesRead)", [200])),
+    executor("PickPackage", "scripts-sapcp:ExecuteNodeJsScript:1", {
+        "script": script("pick-package.js"),
+        "environment": env_json({"PACKAGES": ".QasPackages.output.body | toObject | .d.results | map([.Id, .Name])",
+                                 "WANTED": ".execution.input.packageId"}),
+        "timeout": "15"},
+        progress="Achando o ID técnico do pacote em QAS",
+        validate=group(cond(case("$(.PickPackage.output.result | last | toObject | .ok | toString)", "EQUALS", ["true"]))),
+        errorMessages=[{"message": "$(.PickPackage.output.result | last | toObject | .message)",
+                        "when": group(cond(case("$(.PickPackage.output.result | last | toObject | .ok | toString)", "NOT_EQUALS", ["true"])))}]),
+    http("QasArtifacts", "qas", "$(.qas.apiUrl)/api/v1/IntegrationPackages(%27$(" + QAS_PKG + " | toUrlEncoded)%27)/IntegrationDesigntimeArtifacts",
+         progress="Lendo os iFlows do pacote em QAS", validate=status_is("QasArtifacts", [200]), autoRetry=retry("QasArtifacts"),
+         errorMessages=http_error("QasArtifacts", "CPI QAS recusou a lista de iFlows do pacote", [200])),
+    executor("PickIflow", "scripts-sapcp:ExecuteNodeJsScript:1", {
+        "script": script("pick-iflow.js"),
+        "environment": env_json({"ARTIFACTS": ".QasArtifacts.output.body | toObject | .d.results | map([.Id, .Name, .Version])",
+                                 "WANTED": ".execution.input.artifactId", "PACKAGE": QAS_PKG}),
+        "timeout": "15"},
+        progress="Achando o ID técnico do iFlow em QAS",
+        validate=group(cond(case("$(.PickIflow.output.result | last | toObject | .ok | toString)", "EQUALS", ["true"]))),
+        errorMessages=[{"message": "$(.PickIflow.output.result | last | toObject | .message)",
+                        "when": group(cond(case("$(.PickIflow.output.result | last | toObject | .ok | toString)", "NOT_EQUALS", ["true"])))}]),
     executor("DeployClock", "scripts-sapcp:ExecuteNodeJsScript:1", {"script": script("clock.js"), "timeout": "15"},
              progress="Marcando a hora do deploy"),
-    http("Deploy", "qas", "$(.qas.apiUrl)/api/v1/DeployIntegrationDesigntimeArtifact?Id=%27$(.execution.input.artifactId | toUrlEncoded)%27&Version=%27active%27",
+    http("Deploy", "qas", "$(.qas.apiUrl)/api/v1/DeployIntegrationDesigntimeArtifact?Id=%27$(" + IFLOW_ID + " | toUrlEncoded)%27&Version=%27active%27",
          "POST", "", progress="Deploy em QAS", validate=status_is("Deploy", [200, 201, 202]),
          autoRetry=retry("Deploy"), errorMessages=http_error("Deploy", "O CPI QAS recusou o deploy", [200, 201, 202])),
-    http("WaitDeploy", "qas", "$(.qas.apiUrl)/api/v1/IntegrationRuntimeArtifacts(%27$(.execution.input.artifactId | toUrlEncoded)%27)",
+    http("WaitDeploy", "qas", "$(.qas.apiUrl)/api/v1/IntegrationRuntimeArtifacts(%27$(" + IFLOW_ID + " | toUrlEncoded)%27)",
          initialDelay="15s", progress="Aguardando o iFlow subir em QAS",
          repeat={"maxCount": 20, "delay": "30s", "failOnMaxCount": True, "until": group(
              cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["STARTED", "ERROR"])),
@@ -228,7 +255,7 @@ execs = [
                   case(FRESH, "EQUALS", ["true"]),
                   case(VERSION_OK, "EQUALS", ["true"]), sem="AND")),
          autoRetry=retry("WaitDeploy"),
-         errorMessages=[{"message": "O iFlow $(.execution.input.artifactId) ficou em ERROR em QAS. Veja o erro em Monitor > Manage Integration Content no QAS.",
+         errorMessages=[{"message": "O iFlow $(" + IFLOW_ID + ") ficou em ERROR em QAS. Veja o erro em Monitor > Manage Integration Content no QAS.",
                          "when": group(cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["ERROR"])))},
                         {"message": "Em QAS subiu a versão $(%s | .Version), mas a execução pede $(.execution.input.version). Confira a versão salva em DEV." % RUNTIME,
                          "when": group(cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["STARTED"])),
@@ -243,8 +270,8 @@ main_cmd = {
     "id": CAT + ":TransportIflow:1", "name": "TransportIflow", "catalog": CAT, "version": 1,
     "description": "Leva UM iFlow de DEV para QAS: export pelo Content Agent (gera a transport request), import só dessa request no cTMS e deploy em QAS. Disparo manual, sem ServiceNow.",
     "inputKeys": {
-        "packageId": input_key("ID técnico do pacote em DEV"),
-        "artifactId": input_key("ID técnico do iFlow (não o nome)"),
+        "packageId": input_key("Pacote: ID técnico ou nome de tela"),
+        "artifactId": input_key("iFlow: ID técnico ou nome de tela (o que o DS mandar)"),
         "version": input_key("Versão salva em DEV (ex.: 1.0.3), ou active"),
         "description": input_key("Texto da descrição da transport request no cTMS", required=False, default="Automation Pilot"),
         "exportVariant": input_key("Como o iFlow vai no export: GUID (id interno do Content Agent), NAME (ID do CPI) "
@@ -258,12 +285,14 @@ main_cmd = {
     "outputKeys": {"trId": {"type": "string", "sensitive": False, "description": "Transport request importada"},
                    "actionId": {"type": "string", "sensitive": False, "description": "Ação de import no cTMS"},
                    "runtimeStatus": {"type": "string", "sensitive": False, "description": "Status do iFlow em QAS"},
-                   "runtimeVersion": {"type": "string", "sensitive": False, "description": "Versão do iFlow em QAS"}},
+                   "runtimeVersion": {"type": "string", "sensitive": False, "description": "Versão do iFlow em QAS"},
+                   "iflowId": {"type": "string", "sensitive": False, "description": "ID técnico do iFlow usado no deploy"}},
     "configuration": {
         "values": [V("cas", "ManCas"), V("tms", "ManTms"), V("qas", "ManCpiQas")],
         "output": {"trId": "$(%s | toString)" % TR_ID, "actionId": "$(%s)" % ACTION_ID,
                    "runtimeStatus": "$(%s | .Status // \"\")" % RUNTIME,
-                   "runtimeVersion": "$(%s | .Version // \"\")" % RUNTIME},
+                   "runtimeVersion": "$(%s | .Version // \"\")" % RUNTIME,
+                   "iflowId": "$(%s // \"\")" % IFLOW_ID},
         "executors": execs,
         "listeners": []},
     "tags": {"scenario": "cpi-transporte-manual"}}

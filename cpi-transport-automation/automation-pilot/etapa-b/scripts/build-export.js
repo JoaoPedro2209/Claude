@@ -17,7 +17,8 @@ const done = (o) => { console.log(JSON.stringify(o)); process.exit(0); };
 const fail = (m) => done({ ok: false, message: m });
 
 const ID = /^[A-Za-z0-9_.\-]{1,120}$/;
-if (!ID.test(e.ARTIFACT_ID || "")) fail("Campos inválidos: ID do iFlow '" + (e.ARTIFACT_ID || "") + "'");
+// o iFlow pode vir pelo ID técnico ou pelo nome de tela (com espaços, acentos)
+if (!/^[^\u0000-\u001f"]{1,200}$/.test(e.ARTIFACT_ID || "") || !String(e.ARTIFACT_ID).trim()) fail("Campos inválidos: iFlow '" + (e.ARTIFACT_ID || "") + "'");
 // o pacote pode vir pelo nome (com espaços); só barra vazio, longo demais ou caractere de controle
 if (!/^[^\u0000-\u001f"]{1,200}$/.test(e.PACKAGE_ID || "") || !String(e.PACKAGE_ID).trim()) fail("Campos inválidos: ID do pacote '" + (e.PACKAGE_ID || "") + "'");
 if (!/^(\d+(\.\d+){1,3}|active)$/.test(e.VERSION || "")) fail("Campos inválidos: Versão '" + (e.VERSION || "") + "'");
@@ -52,9 +53,13 @@ if (!res) {
 // No tenant real o id do componente é um GUID do Content Agent; o ID do iFlow no CPI vem no nome.
 // Procura pelo id e, se não achar, pelo nome (ou outro campo de identificação que vier).
 const comps = res.components || [];
+// Depois tenta de novo sem diferenciar maiúsculas, acentos e espaços repetidos.
+const loose = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const KEYS = ["id", "name", "technicalName", "artifactId", "title"];
 const comp = comps.find((c) => String(c.id) === e.ARTIFACT_ID) ||
   comps.find((c) => String(c.name) === e.ARTIFACT_ID) ||
-  comps.find((c) => ["technicalName", "artifactId", "title"].some((k) => c[k] !== undefined && String(c[k]) === e.ARTIFACT_ID));
+  comps.find((c) => KEYS.some((k) => c[k] !== undefined && String(c[k]) === e.ARTIFACT_ID)) ||
+  comps.find((c) => KEYS.some((k) => c[k] !== undefined && loose(c[k]) === loose(e.ARTIFACT_ID)));
 if (!comp) {
   const have = comps.slice(0, 12).map((c) => [c.id, c.name, c.type, c.version].filter((v) => v !== undefined && v !== null && v !== "").join(" / ")).join("; ");
   fail("O iFlow " + e.ARTIFACT_ID + " não aparece dentro do pacote " + e.PACKAGE_ID + " no Content Agent de DEV. " +
@@ -96,4 +101,4 @@ const variant = String(e.EXPORT_VARIANT || "GUID").toUpperCase();
 if (variant === "NAME") body.contentResources[0].components[0].id = e.ARTIFACT_ID;
 if (variant === "PACKAGE") delete body.contentResources[0].components;
 if (e.TRANSPORT_USER) body.transportUser = e.TRANSPORT_USER;
-done({ ok: true, body: JSON.stringify(body), devVersion });
+done({ ok: true, body: JSON.stringify(body), devVersion, packageTechId: res.id, iflowName: comp.name || comp.id });

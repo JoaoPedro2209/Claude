@@ -153,13 +153,13 @@
           "type": "string",
           "sensitive": false,
           "required": true,
-          "description": "ID técnico do pacote em DEV"
+          "description": "Pacote: ID técnico ou nome de tela"
         },
         "artifactId": {
           "type": "string",
           "sensitive": false,
           "required": true,
-          "description": "ID técnico do iFlow (não o nome)"
+          "description": "iFlow: ID técnico ou nome de tela (o que o DS mandar)"
         },
         "version": {
           "type": "string",
@@ -237,6 +237,11 @@
           "type": "string",
           "sensitive": false,
           "description": "Versão do iFlow em QAS"
+        },
+        "iflowId": {
+          "type": "string",
+          "sensitive": false,
+          "description": "ID técnico do iFlow usado no deploy"
         }
       },
       "configuration": {
@@ -267,7 +272,8 @@
           "trId": "$(((.GetTr.output.body // \"{}\" | toObject | .transportRequestID) // .execution.input.trId) | toString)",
           "actionId": "$((.StartImport.output.body // \"{}\" | toObject | .actionId // \"\" | toString))",
           "runtimeStatus": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Status // \"\")",
-          "runtimeVersion": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Version // \"\")"
+          "runtimeVersion": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Version // \"\")",
+          "iflowId": "$((.PickIflow.output.result | last | toObject | .id) // \"\")"
         },
         "executors": [
           {
@@ -383,7 +389,7 @@
             "execute": "scripts-sapcp:ExecuteNodeJsScript:1",
             "alias": "BuildExport",
             "input": {
-              "script": "/*\n * build-export.js (versão manual, sem ServiceNow) — valida os dados informados na execução,\n * acha o pacote e o iFlow na resposta de GET /v1/contentResources do Content Agent, confere a\n * versão em DEV e monta o corpo do POST /v1/contentResources/export (só o iFlow informado).\n * Roda no comando scripts-sapcp:ExecuteNodeJsScript:1 do Automation Pilot.\n *\n * environment: RESOURCES (só o pacote pedido, já filtrado no catálogo), PKG_SUMMARY ([id, nome, tipo] de\n *              todos os pacotes, para o diagnóstico), TOP_KEYS (campos da resposta), DESCRIPTION, PACKAGE_ID, ARTIFACT_ID, VERSION,\n *              SOURCE_NODE, TRANSPORT_USER (opcional), CHECK_VERSION (\"true\"/\"false\")\n * Saída (última linha, JSON): {\"ok\":true,\"body\":\"<corpo do export>\",\"devVersion\":\"...\"}\n *                           ou {\"ok\":false,\"message\":\"...\"}  — sempre com código 0;\n * quem decide se falha é a validação do executor no catálogo.\n */\n\"use strict\";\nconst e = process.env;\nconst done = (o) => { console.log(JSON.stringify(o)); process.exit(0); };\nconst fail = (m) => done({ ok: false, message: m });\n\nconst ID = /^[A-Za-z0-9_.\\-]{1,120}$/;\nif (!ID.test(e.ARTIFACT_ID || \"\")) fail(\"Campos inválidos: ID do iFlow '\" + (e.ARTIFACT_ID || \"\") + \"'\");\n// o pacote pode vir pelo nome (com espaços); só barra vazio, longo demais ou caractere de controle\nif (!/^[^\\u0000-\\u001f\"]{1,200}$/.test(e.PACKAGE_ID || \"\") || !String(e.PACKAGE_ID).trim()) fail(\"Campos inválidos: ID do pacote '\" + (e.PACKAGE_ID || \"\") + \"'\");\nif (!/^(\\d+(\\.\\d+){1,3}|active)$/.test(e.VERSION || \"\")) fail(\"Campos inválidos: Versão '\" + (e.VERSION || \"\") + \"'\");\nconst DESC = String(e.DESCRIPTION || \"\").trim() || \"Automation Pilot\";\nif (!e.SOURCE_NODE) fail(\"[TRP-CONFIG] sourceNode vazio no input do catálogo\");\n\nlet list = [];\ntry {\n  const b = JSON.parse(e.RESOURCES || \"{}\");\n  list = Array.isArray(b) ? b : (b.contentResources || b.value || b.results || []);\n} catch (err) { fail(\"Resposta do Content Agent não é JSON: \" + String(e.RESOURCES || \"\").substring(0, 150)); }\n\n// ID técnico ou nome. O tipo não barra: o tenant real devolve subType \"package\" (não \"IntegrationPackage\"),\n// então só serve para desempatar se o mesmo ID vier em mais de um tipo de conteúdo.\nconst norm = (v) => String(v || \"\").toLowerCase().replace(/[\\s_-]/g, \"\");\nconst hits = list.filter((r) => String(r.id) === e.PACKAGE_ID || String(r.name) === e.PACKAGE_ID);\nconst res = hits.find((r) => norm(r.type) === \"cloudintegration\") || hits.find((r) => String(r.id) === e.PACKAGE_ID) || hits[0];\nif (!res) {\n  // Diz o que o Content Agent devolveu, para não precisar abrir o output do passo anterior\n  let summary = [], keys = [];\n  try { summary = JSON.parse(e.PKG_SUMMARY || \"[]\"); } catch (err) { /* sem resumo */ }\n  try { keys = JSON.parse(e.TOP_KEYS || \"[]\"); } catch (err) { /* sem campos */ }\n  const wanted = String(e.PACKAGE_ID).toLowerCase();\n  const near = summary.filter((p) => (p || []).some((v) => String(v || \"\").toLowerCase().includes(wanted)));\n  const show = (near.length ? near : summary).slice(0, 12)\n    .map((p) => (p || []).filter((v) => v !== null && v !== undefined && v !== \"\").join(\" / \")).join(\"; \");\n  fail(\"O pacote \" + e.PACKAGE_ID + \" não aparece no Content Agent de DEV. \" +\n       \"A resposta tem os campos [\" + keys.join(\", \") + \"] e \" + summary.length + \" pacote(s)\" +\n       (summary.length ? (near.length ? \". Parecidos (id / nome / tipo): \" : \". Primeiros (id / nome / tipo): \") + show : \"\") +\n       \". Use o ID técnico (o que aparece na URL do pacote no CPI). Se a lista vier vazia, o tipo Cloud Integration não está ativo no Content Agent de DEV.\");\n}\n// No tenant real o id do componente é um GUID do Content Agent; o ID do iFlow no CPI vem no nome.\n// Procura pelo id e, se não achar, pelo nome (ou outro campo de identificação que vier).\nconst comps = res.components || [];\nconst comp = comps.find((c) => String(c.id) === e.ARTIFACT_ID) ||\n  comps.find((c) => String(c.name) === e.ARTIFACT_ID) ||\n  comps.find((c) => [\"technicalName\", \"artifactId\", \"title\"].some((k) => c[k] !== undefined && String(c[k]) === e.ARTIFACT_ID));\nif (!comp) {\n  const have = comps.slice(0, 12).map((c) => [c.id, c.name, c.type, c.version].filter((v) => v !== undefined && v !== null && v !== \"\").join(\" / \")).join(\"; \");\n  fail(\"O iFlow \" + e.ARTIFACT_ID + \" não aparece dentro do pacote \" + e.PACKAGE_ID + \" no Content Agent de DEV. \" +\n       \"O pacote veio com \" + comps.length + \" componente(s) (id / nome / tipo / versão)\" + (have ? \": \" + have : \"\") + \".\");\n}\nconst exportable = comp.exportable ?? comp.isExportable;\nif (exportable !== undefined && String(exportable).toLowerCase() === \"false\") fail(\"O Content Agent marca o iFlow \" + e.ARTIFACT_ID + \" como não exportável.\");\nconst devVersion = (String(comp.version || \"\").match(/^(\\d+(?:\\.\\d+)*)/) || [, \"\"])[1];\nif ((e.CHECK_VERSION || \"true\") !== \"false\" && e.VERSION !== \"active\" && devVersion && devVersion !== e.VERSION) {\n  fail(\"O iFlow \" + e.ARTIFACT_ID + \" está na versão \" + comp.version + \" em DEV, mas a execução pede \" + e.VERSION +\n       \". Salve a versão \" + e.VERSION + \" em DEV (Save as version) ou abra o chamado com a versão certa.\");\n}\nconst body = {\n  // Campos que a tela do Content Agent manda e o esquema do api.sap.com não documenta (capturado no F12 em 18/12).\n  // Sem o \"id\" do topo o Content Agent responde 400 \"id: should not be empty.\". A tela usa um número curto.\n  id: String(100000 + (Date.now() % 900000)),\n  version: \"1.0.0\",\n  exportMediaType: \"MTAR\",\n  transportDestination: \"TransportManagementService\",\n  isModifiable: false,\n  mtaDescriptorSpecific: { parameters: {}, resources: [] },\n  exportMode: \"TransportManagementService\",\n  requestor: \"Automation Pilot - transporte manual CPI\",   // só letras, espaços, _ e - (o Content Agent recusa o resto)\n  sourceNode: e.SOURCE_NODE,\n  description: (DESC + \" - \" + e.ARTIFACT_ID + \" \" + e.VERSION).substring(0, 250),\n  // type e subType exatamente como a listagem devolve (\"Cloud Integration\", \"package\"): o tenant real recusa\n  // \"CloudIntegration\" com 400 \"Content type CloudIntegration not supported.\" A tela manda o mesmo rótulo\n  // também em contentType.\n  contentResources: [{\n    resourceID: res.resourceID, name: res.name || res.id, type: res.type || \"Cloud Integration\",\n    contentType: res.type || \"Cloud Integration\", subType: res.subType || \"package\",\n    id: res.id, version: res.version,\n    components: [{ id: comp.id, name: comp.name || comp.id, type: comp.type || \"iflow\", version: comp.version || e.VERSION, isExportable: true }],\n  }],\n};\n// Variantes para isolar o \"id: should not be empty\" do tenant real:\n// NAME = ID do iFlow no CPI no lugar do GUID; PACKAGE = pacote inteiro, sem a lista de componentes\nconst variant = String(e.EXPORT_VARIANT || \"GUID\").toUpperCase();\nif (variant === \"NAME\") body.contentResources[0].components[0].id = e.ARTIFACT_ID;\nif (variant === \"PACKAGE\") delete body.contentResources[0].components;\nif (e.TRANSPORT_USER) body.transportUser = e.TRANSPORT_USER;\ndone({ ok: true, body: JSON.stringify(body), devVersion });\n",
+              "script": "/*\n * build-export.js (versão manual, sem ServiceNow) — valida os dados informados na execução,\n * acha o pacote e o iFlow na resposta de GET /v1/contentResources do Content Agent, confere a\n * versão em DEV e monta o corpo do POST /v1/contentResources/export (só o iFlow informado).\n * Roda no comando scripts-sapcp:ExecuteNodeJsScript:1 do Automation Pilot.\n *\n * environment: RESOURCES (só o pacote pedido, já filtrado no catálogo), PKG_SUMMARY ([id, nome, tipo] de\n *              todos os pacotes, para o diagnóstico), TOP_KEYS (campos da resposta), DESCRIPTION, PACKAGE_ID, ARTIFACT_ID, VERSION,\n *              SOURCE_NODE, TRANSPORT_USER (opcional), CHECK_VERSION (\"true\"/\"false\")\n * Saída (última linha, JSON): {\"ok\":true,\"body\":\"<corpo do export>\",\"devVersion\":\"...\"}\n *                           ou {\"ok\":false,\"message\":\"...\"}  — sempre com código 0;\n * quem decide se falha é a validação do executor no catálogo.\n */\n\"use strict\";\nconst e = process.env;\nconst done = (o) => { console.log(JSON.stringify(o)); process.exit(0); };\nconst fail = (m) => done({ ok: false, message: m });\n\nconst ID = /^[A-Za-z0-9_.\\-]{1,120}$/;\n// o iFlow pode vir pelo ID técnico ou pelo nome de tela (com espaços, acentos)\nif (!/^[^\\u0000-\\u001f\"]{1,200}$/.test(e.ARTIFACT_ID || \"\") || !String(e.ARTIFACT_ID).trim()) fail(\"Campos inválidos: iFlow '\" + (e.ARTIFACT_ID || \"\") + \"'\");\n// o pacote pode vir pelo nome (com espaços); só barra vazio, longo demais ou caractere de controle\nif (!/^[^\\u0000-\\u001f\"]{1,200}$/.test(e.PACKAGE_ID || \"\") || !String(e.PACKAGE_ID).trim()) fail(\"Campos inválidos: ID do pacote '\" + (e.PACKAGE_ID || \"\") + \"'\");\nif (!/^(\\d+(\\.\\d+){1,3}|active)$/.test(e.VERSION || \"\")) fail(\"Campos inválidos: Versão '\" + (e.VERSION || \"\") + \"'\");\nconst DESC = String(e.DESCRIPTION || \"\").trim() || \"Automation Pilot\";\nif (!e.SOURCE_NODE) fail(\"[TRP-CONFIG] sourceNode vazio no input do catálogo\");\n\nlet list = [];\ntry {\n  const b = JSON.parse(e.RESOURCES || \"{}\");\n  list = Array.isArray(b) ? b : (b.contentResources || b.value || b.results || []);\n} catch (err) { fail(\"Resposta do Content Agent não é JSON: \" + String(e.RESOURCES || \"\").substring(0, 150)); }\n\n// ID técnico ou nome. O tipo não barra: o tenant real devolve subType \"package\" (não \"IntegrationPackage\"),\n// então só serve para desempatar se o mesmo ID vier em mais de um tipo de conteúdo.\nconst norm = (v) => String(v || \"\").toLowerCase().replace(/[\\s_-]/g, \"\");\nconst hits = list.filter((r) => String(r.id) === e.PACKAGE_ID || String(r.name) === e.PACKAGE_ID);\nconst res = hits.find((r) => norm(r.type) === \"cloudintegration\") || hits.find((r) => String(r.id) === e.PACKAGE_ID) || hits[0];\nif (!res) {\n  // Diz o que o Content Agent devolveu, para não precisar abrir o output do passo anterior\n  let summary = [], keys = [];\n  try { summary = JSON.parse(e.PKG_SUMMARY || \"[]\"); } catch (err) { /* sem resumo */ }\n  try { keys = JSON.parse(e.TOP_KEYS || \"[]\"); } catch (err) { /* sem campos */ }\n  const wanted = String(e.PACKAGE_ID).toLowerCase();\n  const near = summary.filter((p) => (p || []).some((v) => String(v || \"\").toLowerCase().includes(wanted)));\n  const show = (near.length ? near : summary).slice(0, 12)\n    .map((p) => (p || []).filter((v) => v !== null && v !== undefined && v !== \"\").join(\" / \")).join(\"; \");\n  fail(\"O pacote \" + e.PACKAGE_ID + \" não aparece no Content Agent de DEV. \" +\n       \"A resposta tem os campos [\" + keys.join(\", \") + \"] e \" + summary.length + \" pacote(s)\" +\n       (summary.length ? (near.length ? \". Parecidos (id / nome / tipo): \" : \". Primeiros (id / nome / tipo): \") + show : \"\") +\n       \". Use o ID técnico (o que aparece na URL do pacote no CPI). Se a lista vier vazia, o tipo Cloud Integration não está ativo no Content Agent de DEV.\");\n}\n// No tenant real o id do componente é um GUID do Content Agent; o ID do iFlow no CPI vem no nome.\n// Procura pelo id e, se não achar, pelo nome (ou outro campo de identificação que vier).\nconst comps = res.components || [];\n// Depois tenta de novo sem diferenciar maiúsculas, acentos e espaços repetidos.\nconst loose = (v) => String(v == null ? \"\" : v).normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\").toLowerCase().replace(/\\s+/g, \" \").trim();\nconst KEYS = [\"id\", \"name\", \"technicalName\", \"artifactId\", \"title\"];\nconst comp = comps.find((c) => String(c.id) === e.ARTIFACT_ID) ||\n  comps.find((c) => String(c.name) === e.ARTIFACT_ID) ||\n  comps.find((c) => KEYS.some((k) => c[k] !== undefined && String(c[k]) === e.ARTIFACT_ID)) ||\n  comps.find((c) => KEYS.some((k) => c[k] !== undefined && loose(c[k]) === loose(e.ARTIFACT_ID)));\nif (!comp) {\n  const have = comps.slice(0, 12).map((c) => [c.id, c.name, c.type, c.version].filter((v) => v !== undefined && v !== null && v !== \"\").join(\" / \")).join(\"; \");\n  fail(\"O iFlow \" + e.ARTIFACT_ID + \" não aparece dentro do pacote \" + e.PACKAGE_ID + \" no Content Agent de DEV. \" +\n       \"O pacote veio com \" + comps.length + \" componente(s) (id / nome / tipo / versão)\" + (have ? \": \" + have : \"\") + \".\");\n}\nconst exportable = comp.exportable ?? comp.isExportable;\nif (exportable !== undefined && String(exportable).toLowerCase() === \"false\") fail(\"O Content Agent marca o iFlow \" + e.ARTIFACT_ID + \" como não exportável.\");\nconst devVersion = (String(comp.version || \"\").match(/^(\\d+(?:\\.\\d+)*)/) || [, \"\"])[1];\nif ((e.CHECK_VERSION || \"true\") !== \"false\" && e.VERSION !== \"active\" && devVersion && devVersion !== e.VERSION) {\n  fail(\"O iFlow \" + e.ARTIFACT_ID + \" está na versão \" + comp.version + \" em DEV, mas a execução pede \" + e.VERSION +\n       \". Salve a versão \" + e.VERSION + \" em DEV (Save as version) ou abra o chamado com a versão certa.\");\n}\nconst body = {\n  // Campos que a tela do Content Agent manda e o esquema do api.sap.com não documenta (capturado no F12 em 18/12).\n  // Sem o \"id\" do topo o Content Agent responde 400 \"id: should not be empty.\". A tela usa um número curto.\n  id: String(100000 + (Date.now() % 900000)),\n  version: \"1.0.0\",\n  exportMediaType: \"MTAR\",\n  transportDestination: \"TransportManagementService\",\n  isModifiable: false,\n  mtaDescriptorSpecific: { parameters: {}, resources: [] },\n  exportMode: \"TransportManagementService\",\n  requestor: \"Automation Pilot - transporte manual CPI\",   // só letras, espaços, _ e - (o Content Agent recusa o resto)\n  sourceNode: e.SOURCE_NODE,\n  description: (DESC + \" - \" + e.ARTIFACT_ID + \" \" + e.VERSION).substring(0, 250),\n  // type e subType exatamente como a listagem devolve (\"Cloud Integration\", \"package\"): o tenant real recusa\n  // \"CloudIntegration\" com 400 \"Content type CloudIntegration not supported.\" A tela manda o mesmo rótulo\n  // também em contentType.\n  contentResources: [{\n    resourceID: res.resourceID, name: res.name || res.id, type: res.type || \"Cloud Integration\",\n    contentType: res.type || \"Cloud Integration\", subType: res.subType || \"package\",\n    id: res.id, version: res.version,\n    components: [{ id: comp.id, name: comp.name || comp.id, type: comp.type || \"iflow\", version: comp.version || e.VERSION, isExportable: true }],\n  }],\n};\n// Variantes para isolar o \"id: should not be empty\" do tenant real:\n// NAME = ID do iFlow no CPI no lugar do GUID; PACKAGE = pacote inteiro, sem a lista de componentes\nconst variant = String(e.EXPORT_VARIANT || \"GUID\").toUpperCase();\nif (variant === \"NAME\") body.contentResources[0].components[0].id = e.ARTIFACT_ID;\nif (variant === \"PACKAGE\") delete body.contentResources[0].components;\nif (e.TRANSPORT_USER) body.transportUser = e.TRANSPORT_USER;\ndone({ ok: true, body: JSON.stringify(body), devVersion, packageTechId: res.id, iflowName: comp.name || comp.id });\n",
               "environment": "{\"RESOURCES\": \"$(.GetResources.output.body | toObject | (.contentResources // []) | filter(.id == $.execution.input.packageId or .name == $.execution.input.packageId) | toEscapedJson)\", \"PKG_SUMMARY\": \"$(.GetResources.output.body | toObject | (.contentResources // []) | map([.id, .name, .type, .subType]) | toEscapedJson)\", \"TOP_KEYS\": \"$(.GetResources.output.body | toObject | keys | toEscapedJson)\", \"DESCRIPTION\": \"$(.execution.input.description | toEscapedJson)\", \"PACKAGE_ID\": \"$(.execution.input.packageId | toEscapedJson)\", \"ARTIFACT_ID\": \"$(.execution.input.artifactId | toEscapedJson)\", \"VERSION\": \"$(.execution.input.version | toEscapedJson)\", \"SOURCE_NODE\": \"$(.cas.sourceNode | toEscapedJson)\", \"TRANSPORT_USER\": \"$(.cas.transportUser | toEscapedJson)\", \"CHECK_VERSION\": \"$(.execution.input.checkVersion | toEscapedJson)\", \"EXPORT_VARIANT\": \"$(.execution.input.exportVariant | toEscapedJson)\"}",
               "timeout": "30"
             },
@@ -1122,6 +1128,306 @@
             "dryRun": null
           },
           {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "QasPackages",
+            "input": {
+              "url": "$(.qas.apiUrl)/api/v1/IntegrationPackages",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.qas.clientId)",
+              "clientSecret": "$(.qas.clientSecret)",
+              "tokenUrl": "$(.qas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Lendo os pacotes do CPI de QAS",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.QasPackages.output.status)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "200"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": {
+              "maxCount": 3,
+              "delay": "30s",
+              "logic": "FIXED",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.QasPackages.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "408",
+                          "425",
+                          "429",
+                          "500",
+                          "502",
+                          "503",
+                          "504",
+                          "-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "CPI QAS recusou a lista de pacotes (a chave precisa de WorkspacePackagesRead) (HTTP $(.QasPackages.output.status)): $(.QasPackages.output.body // \"\" | toString)",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.QasPackages.output.status)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "200"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "scripts-sapcp:ExecuteNodeJsScript:1",
+            "alias": "PickPackage",
+            "input": {
+              "script": "/*\n * Acha no CPI de QAS o ID técnico do pacote informado (ID técnico ou nome de tela).\n * environment: PACKAGES ([[Id, Name], ...] de GET /api/v1/IntegrationPackages do QAS), WANTED (packageId da execução)\n * Última linha: {\"ok\": true, \"id\": \"...\"} ou {\"ok\": false, \"message\": \"...\"}\n */\nconst e = process.env;\nconst done = (o) => { console.log(JSON.stringify(o)); process.exit(0); };\nconst norm = (v) => String(v == null ? \"\" : v).normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\")\n  .toLowerCase().replace(/\\s+/g, \" \").trim();\nlet list = [];\ntry { list = JSON.parse(e.PACKAGES || \"[]\") || []; } catch (err) { /* lista vazia */ }\nconst wanted = String(e.WANTED || \"\");\nconst exact = list.filter((p) => p[0] === wanted || p[1] === wanted);\nconst loose = exact.length ? exact : list.filter((p) => norm(p[0]) === norm(wanted) || norm(p[1]) === norm(wanted));\nif (loose.length === 1) done({ ok: true, id: loose[0][0], name: loose[0][1] });\nconst show = (arr) => arr.slice(0, 10).map((p) => p[0] + \" / \" + p[1]).join(\"; \");\nif (loose.length > 1) done({ ok: false, message: \"Mais de um pacote em QAS com o nome '\" + wanted + \"': \" + show(loose) + \". Use o ID técnico.\" });\nconst near = list.filter((p) => norm(p[0]).includes(norm(wanted)) || norm(p[1]).includes(norm(wanted)));\ndone({ ok: false, message: \"O pacote '\" + wanted + \"' não existe no CPI de QAS (\" + list.length + \" pacotes lidos)\" +\n  (near.length ? \". Parecidos (id / nome): \" + show(near) : \"\") + \". O import chegou a terminar?\" });\n",
+              "environment": "{\"PACKAGES\": \"$(.QasPackages.output.body | toObject | .d.results | map([.Id, .Name]) | toEscapedJson)\", \"WANTED\": \"$(.execution.input.packageId | toEscapedJson)\"}",
+              "timeout": "15"
+            },
+            "description": null,
+            "progressMessage": "Achando o ID técnico do pacote em QAS",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.PickPackage.output.result | last | toObject | .ok | toString)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "true"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "$(.PickPackage.output.result | last | toObject | .message)",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.PickPackage.output.result | last | toObject | .ok | toString)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "true"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "QasArtifacts",
+            "input": {
+              "url": "$(.qas.apiUrl)/api/v1/IntegrationPackages(%27$((.PickPackage.output.result | last | toObject | .id) | toUrlEncoded)%27)/IntegrationDesigntimeArtifacts",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.qas.clientId)",
+              "clientSecret": "$(.qas.clientSecret)",
+              "tokenUrl": "$(.qas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Lendo os iFlows do pacote em QAS",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.QasArtifacts.output.status)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "200"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": {
+              "maxCount": 3,
+              "delay": "30s",
+              "logic": "FIXED",
+              "applyOnValidation": true,
+              "when": {
+                "semantic": "OR",
+                "conditions": [
+                  {
+                    "semantic": "OR",
+                    "cases": [
+                      {
+                        "expression": "$(.QasArtifacts.output.status)",
+                        "operator": "EQUALS",
+                        "semantic": "OR",
+                        "values": [
+                          "408",
+                          "425",
+                          "429",
+                          "500",
+                          "502",
+                          "503",
+                          "504",
+                          "-1"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "CPI QAS recusou a lista de iFlows do pacote (HTTP $(.QasArtifacts.output.status)): $(.QasArtifacts.output.body // \"\" | toString)",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.QasArtifacts.output.status)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "200"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "scripts-sapcp:ExecuteNodeJsScript:1",
+            "alias": "PickIflow",
+            "input": {
+              "script": "/*\n * Acha no CPI de QAS o ID técnico do iFlow informado (ID técnico ou nome de tela) dentro do pacote.\n * O deploy e a consulta de runtime só aceitam o ID técnico.\n * environment: ARTIFACTS ([[Id, Name, Version], ...] de IntegrationPackages('<id>')/IntegrationDesigntimeArtifacts),\n *              WANTED (artifactId da execução), PACKAGE (ID do pacote, só para a mensagem)\n * Última linha: {\"ok\": true, \"id\": \"...\", \"name\": \"...\", \"version\": \"...\"} ou {\"ok\": false, \"message\": \"...\"}\n */\nconst e = process.env;\nconst done = (o) => { console.log(JSON.stringify(o)); process.exit(0); };\nconst norm = (v) => String(v == null ? \"\" : v).normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\")\n  .toLowerCase().replace(/\\s+/g, \" \").trim();\nlet list = [];\ntry { list = JSON.parse(e.ARTIFACTS || \"[]\") || []; } catch (err) { /* lista vazia */ }\nconst wanted = String(e.WANTED || \"\");\nconst exact = list.filter((a) => a[0] === wanted || a[1] === wanted);\nconst loose = exact.length ? exact : list.filter((a) => norm(a[0]) === norm(wanted) || norm(a[1]) === norm(wanted));\nif (loose.length === 1) done({ ok: true, id: loose[0][0], name: loose[0][1], version: loose[0][2] });\nconst show = (arr) => arr.slice(0, 12).map((a) => a[0] + \" / \" + a[1] + \" / \" + a[2]).join(\"; \");\nif (loose.length > 1) done({ ok: false, message: \"Mais de um iFlow com o nome '\" + wanted + \"' no pacote \" + e.PACKAGE + \": \" + show(loose) + \". Use o ID técnico.\" });\ndone({ ok: false, message: \"O iFlow '\" + wanted + \"' não existe no pacote \" + e.PACKAGE + \" do CPI de QAS. Artefatos do pacote (id / nome / versão): \" +\n  (show(list) || \"nenhum\") + \".\" });\n",
+              "environment": "{\"ARTIFACTS\": \"$(.QasArtifacts.output.body | toObject | .d.results | map([.Id, .Name, .Version]) | toEscapedJson)\", \"WANTED\": \"$(.execution.input.artifactId | toEscapedJson)\", \"PACKAGE\": \"$((.PickPackage.output.result | last | toObject | .id) | toEscapedJson)\"}",
+              "timeout": "15"
+            },
+            "description": null,
+            "progressMessage": "Achando o ID técnico do iFlow em QAS",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.PickIflow.output.result | last | toObject | .ok | toString)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "true"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "$(.PickIflow.output.result | last | toObject | .message)",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.PickIflow.output.result | last | toObject | .ok | toString)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "OR",
+                          "values": [
+                            "true"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
             "execute": "scripts-sapcp:ExecuteNodeJsScript:1",
             "alias": "DeployClock",
             "input": {
@@ -1143,7 +1449,7 @@
             "execute": "http-sapcp:HttpRequest:1",
             "alias": "Deploy",
             "input": {
-              "url": "$(.qas.apiUrl)/api/v1/DeployIntegrationDesigntimeArtifact?Id=%27$(.execution.input.artifactId | toUrlEncoded)%27&Version=%27active%27",
+              "url": "$(.qas.apiUrl)/api/v1/DeployIntegrationDesigntimeArtifact?Id=%27$((.PickIflow.output.result | last | toObject | .id) | toUrlEncoded)%27&Version=%27active%27",
               "method": "POST",
               "headers": "{\"Accept\": \"application/json\"}",
               "clientId": "$(.qas.clientId)",
@@ -1240,7 +1546,7 @@
             "execute": "http-sapcp:HttpRequest:1",
             "alias": "WaitDeploy",
             "input": {
-              "url": "$(.qas.apiUrl)/api/v1/IntegrationRuntimeArtifacts(%27$(.execution.input.artifactId | toUrlEncoded)%27)",
+              "url": "$(.qas.apiUrl)/api/v1/IntegrationRuntimeArtifacts(%27$((.PickIflow.output.result | last | toObject | .id) | toUrlEncoded)%27)",
               "method": "GET",
               "headers": "{\"Accept\": \"application/json\"}",
               "clientId": "$(.qas.clientId)",
@@ -1387,7 +1693,7 @@
             },
             "errorMessages": [
               {
-                "message": "O iFlow $(.execution.input.artifactId) ficou em ERROR em QAS. Veja o erro em Monitor > Manage Integration Content no QAS.",
+                "message": "O iFlow $((.PickIflow.output.result | last | toObject | .id)) ficou em ERROR em QAS. Veja o erro em Monitor > Manage Integration Content no QAS.",
                 "when": {
                   "semantic": "OR",
                   "conditions": [

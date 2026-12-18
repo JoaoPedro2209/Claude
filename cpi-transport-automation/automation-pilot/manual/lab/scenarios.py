@@ -283,6 +283,22 @@ def m19_import_demora(L):
     L.check("m19", "import em running por várias consultas: espera e vai até o deploy", exe.status == "FINISHED", L.msg(exe))
 
 
+def m20_nomes_de_tela(L):
+    # o DS manda os nomes de tela; o catálogo acha os IDs técnicos (Content Agent no export, CPI de QAS no deploy)
+    L.setup({"cas.display_names": {"Z_PEDIDOS": "Pedidos SAP", "IF_Pedidos_SAP": "Integração de Pedidos - SAP"}})
+    exe = L.run(packageId="Pedidos SAP", artifactId="integracao de pedidos -  SAP")
+    from emulator import evaluate
+    out = evaluate(L.engine.commands[CMD]["configuration"]["output"], exe.ctx) if exe.status == "FINISHED" else {}
+    L.check("m20", "pacote e iFlow pelo nome de tela (sem acento, caixa e espaços diferentes): vai até o deploy",
+            exe.status == "FINISHED" and out.get("iflowId") == "IF_Pedidos_SAP", (L.msg(exe), out))
+    deploys = [x for x in L.reqs("cpiqas") if x["method"] == "POST"]
+    L.check("m20", "o deploy usa o ID técnico", deploys and "IF_Pedidos_SAP" in deploys[-1]["path"] + str(deploys[-1].get("params", "")), deploys[-1:] )
+    L.setup({"cas.display_names": {"IF_Pedidos_SAP": "Integração de Pedidos - SAP"}})
+    exe = L.run(artifactId="Pedidos que não existe")
+    L.check("m20", "nome que não existe: falha antes do export e lista os iFlows do pacote",
+            exe.status == "FAILED" and "componente(s)" in L.msg(exe) and not L.exports(), L.msg(exe))
+
+
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
     L = Lab()

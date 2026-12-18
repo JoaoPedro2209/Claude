@@ -368,7 +368,10 @@ def ctms_finish(action):
             tr["importedAt"] = action["endedAt"]
             if result == "succeeded" and tr.get("content"):
                 c = tr["content"]
+                names = S["cas"].get("display_names", {})
                 S["cpiqas"]["designtime"][c["artifact"]] = {"version": c["version"], "package": c["package"],
+                                                             "name": names.get(c["artifact"], c["artifact"]),
+                                                             "package_name": names.get(c["package"], c["package"]),
                                                              "broken": c.get("broken", False)}
 
 
@@ -477,6 +480,24 @@ def cpiqas(handler, method, path, params, body):
                               "old": dict(old, old=None) if old and old.get("Status") == "STARTED" else None}
         return handler.reply_text(202, uuid.uuid4().hex)
 
+    if method == "GET" and path == "/api/v1/IntegrationPackages":
+        if not xsuaa_check(handler, "cpiqas", "WorkspacePackagesRead"):
+            return
+        pk = {}
+        for dt in cq["designtime"].values():
+            pk[dt["package"]] = dt.get("package_name", dt["package"])
+        return handler.reply(200, {"d": {"results": [{"Id": k, "Name": v, "Version": "1.0.0"} for k, v in sorted(pk.items())]}})
+    m = re.fullmatch(r"/api/v1/IntegrationPackages\('([^']+)'\)/IntegrationDesigntimeArtifacts", path)
+    if m and method == "GET":
+        if not xsuaa_check(handler, "cpiqas", "WorkspacePackagesRead"):
+            return
+        pkg = m.group(1)
+        arts = [{"Id": a, "Name": dt.get("name", a), "Version": dt["version"], "PackageId": pkg}
+                for a, dt in sorted(cq["designtime"].items()) if dt["package"] == pkg]
+        if not arts:
+            return odata_error(handler, 404, "Not Found", "Integration package not found")
+        return handler.reply(200, {"d": {"results": arts}})
+
     m = re.fullmatch(r"/api/v1/IntegrationRuntimeArtifacts\('([^']+)'\)", path)
     if m and method == "GET":
         if not xsuaa_check(handler, "cpiqas", "MonitoringDataRead"):
@@ -535,9 +556,10 @@ def cas_resources():
     for pkg, p in S["cas"]["packages"].items():
         out.append({"resourceID": p["resourceID"], "type": S["cas"].get("type_label", "CloudIntegration"),
                     "subType": S["cas"].get("subtype_label", "IntegrationPackage"),
-                    "id": pkg, "name": pkg, "version": "1.0.0", "title": pkg, "vendor": "Bradesco",
+                    "id": pkg, "name": S["cas"].get("display_names", {}).get(pkg, pkg), "version": "1.0.0", "title": pkg, "vendor": "Bradesco",
                     "contentUrl": "/IntegrationPackage/" + pkg, "componentQueryPattern": "?[id={ID}]",
-                    "components": [{"id": comp_id(i), "name": i, "type": S["cas"].get("component_type", "iflow"),
+                    "components": [{"id": comp_id(i), "name": S["cas"].get("display_names", {}).get(i, i),
+                                    "type": S["cas"].get("component_type", "iflow"),
                                     "version": v, "exportable": "true", "mandatory": "false"} for i, v in p["iflows"].items()]})
     return out
 
