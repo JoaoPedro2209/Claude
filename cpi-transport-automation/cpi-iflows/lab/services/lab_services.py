@@ -498,11 +498,16 @@ def cpiqas(handler, method, path, params, body):
         return handler.reply(200, {"d": {"__metadata": {"type": "com.sap.hci.api.IntegrationRuntimeArtifact"},
                                          "Id": art, "Version": rt["Version"], "Name": art, "Type": "INTEGRATION_FLOW",
                                          "DeployedBy": rt.get("DeployedBy", "sb-cpiqas-lab"),
-                                         "DeployedOn": "/Date(%d)/" % rt["DeployedOn"], "Status": rt["Status"]}})
+                                         "DeployedOn": iso_utc(rt["DeployedOn"]), "Status": rt["Status"]}})
     handler.reply(404, {"error": "Recurso não existe: " + path})
 
 
 # ------------------------------------------------------------------ Content Agent (HIPOTÉTICO)
+
+def iso_utc(ms):
+    """Como o CPI real (18/12): DeployedOn em ISO UTC sem "Z", com milissegundos."""
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + "%03d" % (ms % 1000)
+
 
 def cas_error(handler, status, code, message):
     handler.reply(status, {"code": code, "message": message, "timestamp": now_utc().isoformat()})

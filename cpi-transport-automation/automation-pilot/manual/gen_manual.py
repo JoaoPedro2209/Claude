@@ -143,8 +143,9 @@ ACTIVITY = "(.Export.output.body | toObject | .activityId | toString)"
 EXPORT, IMPORT = ["EXPORT"], ["EXPORT", "IMPORT"]
 RUNTIME = "(.WaitDeploy.output.body // \"{}\" | toObject | .d // {})"
 DEPLOYED_ON = "(%s | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber)" % RUNTIME
-DEPLOY_CLOCK = "(.DeployClock.output.result | last | toObject | .now)"
-FRESH = "$((%s >= (%s - 120000)) | toString)" % (DEPLOYED_ON, DEPLOY_CLOCK)
+DEPLOY_SINCE = "(.DeployClock.output.result | last | toObject | .since)"
+# DeployedOn vem em ISO UTC sem "Z" no tenant real; comparação de texto com o "since" do DeployClock
+FRESH = "$(((%s | .DeployedOn // \"\") >= %s) | toString)" % (RUNTIME, DEPLOY_SINCE)
 VERSION_OK = "$((((%s | .Version // \"\") == .execution.input.version) or (.execution.input.version == \"active\")) | toString)" % RUNTIME
 DONE_IMPORT = ["succeeded", "warning", "su", "wa"]
 END_IMPORT = DONE_IMPORT + ["error", "fatal", "er", "fa"]

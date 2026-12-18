@@ -1443,6 +1443,24 @@
             "dryRun": null
           },
           {
+            "execute": "scripts-sapcp:ExecuteNodeJsScript:1",
+            "alias": "DeployClock",
+            "input": {
+              "script": "// Marca a hora logo antes do deploy em QAS. O WaitDeploy só aceita um DeployedOn igual ou mais novo que\n// \"since\" (agora menos 2 min de folga), para não confundir com um deploy antigo do mesmo iFlow.\n// O CPI devolve DeployedOn em ISO UTC sem \"Z\" (ex.: 2026-12-18T13:20:57.338, visto no tenant em 18/12),\n// então \"since\" vai no mesmo formato e a comparação é de texto.\nconst now = Date.now();\nconst since = new Date(now - 120000).toISOString().replace(\"Z\", \"\");\nconsole.log(JSON.stringify({ ok: true, now, since }));\n",
+              "timeout": "15"
+            },
+            "description": null,
+            "progressMessage": "Marcando a hora do deploy",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [],
+            "dryRun": null
+          },
+          {
             "execute": "http-sapcp:HttpRequest:1",
             "alias": "Deploy",
             "input": {
@@ -1580,7 +1598,7 @@
                   "semantic": "OR",
                   "cases": [
                     {
-                      "expression": "$(((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | tonumber) >= (.execution.metadata.startTime - 120000))",
+                      "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"\") >= (.DeployClock.output.result | last | toObject | .since)) | tostring)",
                       "operator": "NOT_EQUALS",
                       "semantic": "OR",
                       "values": [
@@ -1601,7 +1619,7 @@
                       ]
                     },
                     {
-                      "expression": "$(((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | tonumber) >= (.execution.metadata.startTime - 120000))",
+                      "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"\") >= (.DeployClock.output.result | last | toObject | .since)) | tostring)",
                       "operator": "EQUALS",
                       "semantic": "OR",
                       "values": [
@@ -1676,7 +1694,7 @@
                     "semantic": "OR",
                     "cases": [
                       {
-                        "expression": "$(((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | tonumber) >= (.execution.metadata.startTime - 120000))",
+                        "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"\") >= (.DeployClock.output.result | last | toObject | .since)) | tostring)",
                         "operator": "EQUALS",
                         "semantic": "OR",
                         "values": [
@@ -1753,7 +1771,7 @@
                       "semantic": "OR",
                       "cases": [
                         {
-                          "expression": "$(((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | tonumber) >= (.execution.metadata.startTime - 120000))",
+                          "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"\") >= (.DeployClock.output.result | last | toObject | .since)) | tostring)",
                           "operator": "EQUALS",
                           "semantic": "OR",
                           "values": [
