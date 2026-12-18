@@ -300,9 +300,32 @@ check_cmd = {
         "listeners": []},
     "tags": {"scenario": "cpi-transporte-manual"}}
 
+# Diagnóstico do WaitDeploy: devolve no Output (visível sem logs de execução) o que o CPI QAS responde e a hora do AP
+check_qas = {
+    "id": CAT + ":CheckQas:1", "name": "CheckQas", "catalog": CAT, "version": 1,
+    "description": "Diagnóstico: mostra o estado do iFlow em QAS (IntegrationRuntimeArtifacts) e a hora do Automation Pilot. Não altera nada.",
+    "inputKeys": {"artifactId": input_key("ID técnico do iFlow")},
+    "outputKeys": {"runtime": {"type": "string", "sensitive": False, "description": "Resposta do CPI QAS para o iFlow"},
+                   "httpStatus": {"type": "string", "sensitive": False, "description": "Status HTTP da consulta"},
+                   "clockMs": {"type": "string", "sensitive": False, "description": "Hora do Automation Pilot em ms (Date.now)"},
+                   "startTime": {"type": "string", "sensitive": False, "description": ".execution.metadata.startTime como o AP entrega"}},
+    "configuration": {
+        "values": [V("qas", "ManCpiQas")],
+        "output": {"runtime": "$(.Runtime.output.body // \"\" | toString)",
+                   "httpStatus": "$(.Runtime.output.status | toString)",
+                   "clockMs": "$(.Clock.output.result | last | toObject | .now | toString)",
+                   "startTime": "$(.execution.metadata.startTime | toString)"},
+        "executors": [
+            executor("Clock", "scripts-sapcp:ExecuteNodeJsScript:1", {"script": script("clock.js"), "timeout": "15"},
+                     progress="Marcando a hora"),
+            http("Runtime", "qas", "$(.qas.apiUrl)/api/v1/IntegrationRuntimeArtifacts(%27$(.execution.input.artifactId | toUrlEncoded)%27)",
+                 progress="Lendo o iFlow em QAS")],
+        "listeners": []},
+    "tags": {"scenario": "cpi-transporte-manual"}}
+
 catalog = {"id": CAT, "technicalName": TECH, "name": "CPI Transporte Manual",
            "description": "Transporte de um iFlow de DEV para QAS disparado à mão: Content Agent, cTMS (import só da request gerada) e deploy em QAS.",
-           "owner": "<<<TENANT_ID>>>", "inputs": inputs, "commands": [main_cmd, check_cmd]}
+           "owner": "<<<TENANT_ID>>>", "inputs": inputs, "commands": [main_cmd, check_cmd, check_qas]}
 
 assert len(catalog["technicalName"]) <= 10
 for c in catalog["commands"]:

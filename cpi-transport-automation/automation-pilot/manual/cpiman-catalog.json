@@ -1768,6 +1768,107 @@
       "tags": {
         "scenario": "cpi-transporte-manual"
       }
+    },
+    {
+      "id": "cpiman-<<<TENANT_ID>>>:CheckQas:1",
+      "name": "CheckQas",
+      "catalog": "cpiman-<<<TENANT_ID>>>",
+      "version": 1,
+      "description": "Diagnóstico: mostra o estado do iFlow em QAS (IntegrationRuntimeArtifacts) e a hora do Automation Pilot. Não altera nada.",
+      "inputKeys": {
+        "artifactId": {
+          "type": "string",
+          "sensitive": false,
+          "required": true,
+          "description": "ID técnico do iFlow"
+        }
+      },
+      "outputKeys": {
+        "runtime": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Resposta do CPI QAS para o iFlow"
+        },
+        "httpStatus": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Status HTTP da consulta"
+        },
+        "clockMs": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Hora do Automation Pilot em ms (Date.now)"
+        },
+        "startTime": {
+          "type": "string",
+          "sensitive": false,
+          "description": ".execution.metadata.startTime como o AP entrega"
+        }
+      },
+      "configuration": {
+        "values": [
+          {
+            "alias": "qas",
+            "valueFrom": {
+              "inputReference": "cpiman-<<<TENANT_ID>>>:ManCpiQas:1",
+              "inputKey": null
+            }
+          }
+        ],
+        "output": {
+          "runtime": "$(.Runtime.output.body // \"\" | toString)",
+          "httpStatus": "$(.Runtime.output.status | toString)",
+          "clockMs": "$(.Clock.output.result | last | toObject | .now | toString)",
+          "startTime": "$(.execution.metadata.startTime | toString)"
+        },
+        "executors": [
+          {
+            "execute": "scripts-sapcp:ExecuteNodeJsScript:1",
+            "alias": "Clock",
+            "input": {
+              "script": "// Marca a hora (em ms) logo antes do deploy em QAS. O WaitDeploy só aceita um DeployedOn igual ou mais novo\n// que essa marca (com 2 min de folga), para não confundir com um deploy antigo do mesmo iFlow.\n// Substitui o .execution.metadata.startTime, cujo formato no tenant real não bateu com a comparação (18/12).\nconsole.log(JSON.stringify({ ok: true, now: Date.now() }));\n",
+              "timeout": "15"
+            },
+            "description": null,
+            "progressMessage": "Marcando a hora",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "Runtime",
+            "input": {
+              "url": "$(.qas.apiUrl)/api/v1/IntegrationRuntimeArtifacts(%27$(.execution.input.artifactId | toUrlEncoded)%27)",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.qas.clientId)",
+              "clientSecret": "$(.qas.clientSecret)",
+              "tokenUrl": "$(.qas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Lendo o iFlow em QAS",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [],
+            "dryRun": null
+          }
+        ],
+        "listeners": []
+      },
+      "tags": {
+        "scenario": "cpi-transporte-manual"
+      }
     }
   ]
 }
