@@ -32,6 +32,8 @@ SUPOSIÇÕES (não confirmadas na documentação pública, conferir no tenant):
   S5. Na execução de um listener, $(.execution.error.message) traz a mensagem final (customizada) e
       $(.execution.error.originalMessage) a original.
   S6. Quando um executor falha dentro de repeat, o autoRetry vale para cada tentativa.
+  S7. O validate é avaliado a cada repetição de um executor com repeat (visto no tenant em 18/12: o WaitImport
+      falhou na primeira consulta, com status "running"). Estados intermediários precisam passar no validate.
 """
 import base64
 import json
@@ -352,6 +354,9 @@ class Engine:
                         state["output"] = self.run_command(e["execute"], inp, depth)
                     except ExecutorFailed:
                         raise
+                    # S7 (tenant real, 18/12): o validate é avaliado a cada repetição, não só no fim
+                    if repeat and not check(e.get("validate"), ctx):
+                        raise ExecutorFailed("Validação falhou no executor " + alias, alias)
                     if not repeat or check(repeat["until"], ctx):
                         break
                     if state["repetitionsCount"] >= repeat["maxCount"]:

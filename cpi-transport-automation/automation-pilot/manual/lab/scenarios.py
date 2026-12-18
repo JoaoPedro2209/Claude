@@ -153,7 +153,7 @@ def m07_config_sem_id_ainda(L):
 def m08_import_com_erro(L):
     L.setup({"ctms.import_result": "error"})
     exe = L.run()
-    L.check("m08", "FAILED com status do import e ação", exe.status == "FAILED" and "terminou com status" in L.msg(exe), L.msg(exe))
+    L.check("m08", "FAILED com status do import e ação", exe.status == "FAILED" and "status error" in L.msg(exe), L.msg(exe))
     L.check("m08", "sem deploy", not [x for x in L.reqs("cpiqas") if x["method"] == "POST"])
 
 
@@ -274,6 +274,13 @@ def m18_variantes_do_export(L):
     L.run(exportVariant="PACKAGE")
     b = json.loads(L.exports()[-1]["body"]) if L.exports() else {}
     L.check("m18", "PACKAGE: export do pacote sem a lista de componentes", "components" not in b.get("contentResources", [{}])[0], b)
+
+
+def m19_import_demora(L):
+    # tenant real (18/12): o import fica "running" por um tempo; o WaitImport precisa esperar, não falhar
+    L.setup({"ctms.import_polls": 4})
+    exe = L.run()
+    L.check("m19", "import em running por várias consultas: espera e vai até o deploy", exe.status == "FINISHED", L.msg(exe))
 
 
 def main():

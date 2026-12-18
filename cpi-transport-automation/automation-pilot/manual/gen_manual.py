@@ -144,6 +144,7 @@ EXPORT, IMPORT = ["EXPORT"], ["EXPORT", "IMPORT"]
 RUNTIME = "(.WaitDeploy.output.body // \"{}\" | toObject | .d // {})"
 DEPLOYED_ON = "(%s | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber)" % RUNTIME
 FRESH = "$((%s >= (.execution.metadata.startTime - 120000)) | toString)" % DEPLOYED_ON
+VERSION_OK = "$((((%s | .Version // \"\") == .execution.input.version) or (.execution.input.version == \"active\")) | toString)" % RUNTIME
 DONE_IMPORT = ["succeeded", "warning", "su", "wa"]
 END_IMPORT = DONE_IMPORT + ["error", "fatal", "er", "fa"]
 EXPORT_STATE = "$(.WaitExport.output.body | toObject | .state // \"\" | ascii_upcase)"
@@ -175,7 +176,9 @@ execs = [
          when=when_input_in(EXPORT), initialDelay="15s", progress="Aguardando o export",
          repeat={"maxCount": 30, "delay": "30s", "failOnMaxCount": True, "until": group(cond(case(
              EXPORT_STATE, "EQUALS", ["FINISHED", "FAILED", "ERROR", "ABORTED", "CANCELLED"])))},
-         validate=group(cond(case(EXPORT_STATE, "EQUALS", ["FINISHED"]))),
+         # O Automation Pilot avalia o validate a cada repetição (visto no tenant em 18/12): estados
+         # intermediários precisam passar, senão o passo falha na primeira consulta. Só estado final ruim reprova.
+         validate=group(cond(case(EXPORT_STATE, "NOT_EQUALS", ["FAILED", "ERROR", "ABORTED", "CANCELLED"], sem="AND"))),
          autoRetry=retry("WaitExport"),
          errorMessages=[{"message": "O export falhou no Content Agent (state $(.WaitExport.output.body | toObject | .state)): $(.WaitExport.output.body | toObject | [.messages] | flatten | map(select(. != null) | .text) | join(\" | \"))",
                          "when": group(cond(case(EXPORT_STATE, "EQUALS", ["FAILED", "ERROR", "ABORTED", "CANCELLED"])))},
@@ -199,9 +202,11 @@ execs = [
          initialDelay="15s", progress="Aguardando o import",
          repeat={"maxCount": 30, "delay": "30s", "failOnMaxCount": True, "until": group(cond(case(
              "$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "EQUALS", END_IMPORT)))},
-         validate=group(cond(case("$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "EQUALS", DONE_IMPORT))),
+         # validate vale a cada repetição: "running"/"initial" passam; só error/fatal reprovam
+         validate=group(cond(case("$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "NOT_EQUALS",
+                                  [v for v in END_IMPORT if v not in DONE_IMPORT], sem="AND"))),
          autoRetry=retry("WaitImport"),
-         errorMessages=[{"message": "Import terminou com status $(.WaitImport.output.body | toObject | .status) no cTMS. Veja o log da ação (actionId no output da execução).",
+         errorMessages=[{"message": "Import com status $(.WaitImport.output.body | toObject | .status) no cTMS (falhou ou não terminou em 15 min). Veja o log da ação (actionId no output da execução).",
                          "when": group(cond(case("$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "NOT_EQUALS", DONE_IMPORT, sem="AND")))}]),
     http("Deploy", "qas", "$(.qas.apiUrl)/api/v1/DeployIntegrationDesigntimeArtifact?Id=%27$(.execution.input.artifactId | toUrlEncoded)%27&Version=%27active%27",
          "POST", "", progress="Deploy em QAS", validate=status_is("Deploy", [200, 201, 202]),
@@ -211,11 +216,13 @@ execs = [
          repeat={"maxCount": 20, "delay": "30s", "failOnMaxCount": True, "until": group(
              cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["STARTED", "ERROR"])),
              cond(case(FRESH, "EQUALS", ["true"])), sem="AND")},
+         # validate vale a cada repetição: passa enquanto o deploy não terminou; no fim exige STARTED, versão certa e deploy novo
          validate=group(
-             cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["STARTED"])),
-             cond(case("$(%s | .Version // \"\")" % RUNTIME, "EQUALS", ["$(.execution.input.version)"]),
-                  case("$(.execution.input.version)", "EQUALS", ["active"])),
-             sem="AND"),
+             cond(case("$(%s | .Status // \"\")" % RUNTIME, "NOT_EQUALS", ["STARTED", "ERROR"], sem="AND")),
+             cond(case(FRESH, "NOT_EQUALS", ["true"])),
+             cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["STARTED"]),
+                  case(FRESH, "EQUALS", ["true"]),
+                  case(VERSION_OK, "EQUALS", ["true"]), sem="AND")),
          autoRetry=retry("WaitDeploy"),
          errorMessages=[{"message": "O iFlow $(.execution.input.artifactId) ficou em ERROR em QAS. Veja o erro em Monitor > Manage Integration Content no QAS.",
                          "when": group(cond(case("$(%s | .Status // \"\")" % RUNTIME, "EQUALS", ["ERROR"])))},

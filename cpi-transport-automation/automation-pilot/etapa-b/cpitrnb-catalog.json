@@ -876,10 +876,13 @@
                   "cases": [
                     {
                       "expression": "$(.WaitExport.output.body | toObject | .state // \"\" | ascii_upcase)",
-                      "operator": "EQUALS",
-                      "semantic": "OR",
+                      "operator": "NOT_EQUALS",
+                      "semantic": "AND",
                       "values": [
-                        "FINISHED"
+                        "FAILED",
+                        "ERROR",
+                        "ABORTED",
+                        "CANCELLED"
                       ]
                     }
                   ]
@@ -1317,13 +1320,13 @@
                   "cases": [
                     {
                       "expression": "$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)",
-                      "operator": "EQUALS",
-                      "semantic": "OR",
+                      "operator": "NOT_EQUALS",
+                      "semantic": "AND",
                       "values": [
-                        "succeeded",
-                        "warning",
-                        "su",
-                        "wa"
+                        "error",
+                        "fatal",
+                        "er",
+                        "fa"
                       ]
                     }
                   ]
@@ -1557,17 +1560,18 @@
             "pause": null,
             "when": null,
             "validate": {
-              "semantic": "AND",
+              "semantic": "OR",
               "conditions": [
                 {
                   "semantic": "OR",
                   "cases": [
                     {
                       "expression": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Status // \"\")",
-                      "operator": "EQUALS",
-                      "semantic": "OR",
+                      "operator": "NOT_EQUALS",
+                      "semantic": "AND",
                       "values": [
-                        "STARTED"
+                        "STARTED",
+                        "ERROR"
                       ]
                     }
                   ]
@@ -1576,19 +1580,40 @@
                   "semantic": "OR",
                   "cases": [
                     {
-                      "expression": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Version // \"\")",
+                      "expression": "$(((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | tonumber) >= (.execution.metadata.startTime - 120000))",
+                      "operator": "NOT_EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "true"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "semantic": "AND",
+                  "cases": [
+                    {
+                      "expression": "$((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Status // \"\")",
                       "operator": "EQUALS",
                       "semantic": "OR",
                       "values": [
-                        "$(.execution.input.version)"
+                        "STARTED"
                       ]
                     },
                     {
-                      "expression": "$(.execution.input.version)",
+                      "expression": "$(((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | tonumber) >= (.execution.metadata.startTime - 120000))",
                       "operator": "EQUALS",
                       "semantic": "OR",
                       "values": [
-                        "active"
+                        "true"
+                      ]
+                    },
+                    {
+                      "expression": "$(((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .Version // \"\") == .execution.input.version) or (.execution.input.version == \"active\")) | tostring)",
+                      "operator": "EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        "true"
                       ]
                     }
                   ]
