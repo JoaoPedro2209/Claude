@@ -143,7 +143,8 @@ ACTIVITY = "(.Export.output.body | toObject | .activityId | toString)"
 EXPORT, IMPORT = ["EXPORT"], ["EXPORT", "IMPORT"]
 RUNTIME = "(.WaitDeploy.output.body // \"{}\" | toObject | .d // {})"
 DEPLOYED_ON = "(%s | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber)" % RUNTIME
-FRESH = "$((%s >= (.execution.metadata.startTime - 120000)) | toString)" % DEPLOYED_ON
+DEPLOY_CLOCK = "(.DeployClock.output.result | last | toObject | .now)"
+FRESH = "$((%s >= (%s - 120000)) | toString)" % (DEPLOYED_ON, DEPLOY_CLOCK)
 VERSION_OK = "$((((%s | .Version // \"\") == .execution.input.version) or (.execution.input.version == \"active\")) | toString)" % RUNTIME
 DONE_IMPORT = ["succeeded", "warning", "su", "wa"]
 END_IMPORT = DONE_IMPORT + ["error", "fatal", "er", "fa"]
@@ -208,6 +209,8 @@ execs = [
          autoRetry=retry("WaitImport"),
          errorMessages=[{"message": "Import com status $(.WaitImport.output.body | toObject | .status) no cTMS (falhou ou não terminou em 15 min). Veja o log da ação (actionId no output da execução).",
                          "when": group(cond(case("$(.WaitImport.output.body | toObject | .status // \"\" | ascii_downcase)", "NOT_EQUALS", DONE_IMPORT, sem="AND")))}]),
+    executor("DeployClock", "scripts-sapcp:ExecuteNodeJsScript:1", {"script": script("clock.js"), "timeout": "15"},
+             progress="Marcando a hora do deploy"),
     http("Deploy", "qas", "$(.qas.apiUrl)/api/v1/DeployIntegrationDesigntimeArtifact?Id=%27$(.execution.input.artifactId | toUrlEncoded)%27&Version=%27active%27",
          "POST", "", progress="Deploy em QAS", validate=status_is("Deploy", [200, 201, 202]),
          autoRetry=retry("Deploy"), errorMessages=http_error("Deploy", "O CPI QAS recusou o deploy", [200, 201, 202])),

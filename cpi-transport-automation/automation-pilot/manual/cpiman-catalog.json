@@ -1122,6 +1122,24 @@
             "dryRun": null
           },
           {
+            "execute": "scripts-sapcp:ExecuteNodeJsScript:1",
+            "alias": "DeployClock",
+            "input": {
+              "script": "// Marca a hora (em ms) logo antes do deploy em QAS. O WaitDeploy só aceita um DeployedOn igual ou mais novo\n// que essa marca (com 2 min de folga), para não confundir com um deploy antigo do mesmo iFlow.\n// Substitui o .execution.metadata.startTime, cujo formato no tenant real não bateu com a comparação (18/12).\nconsole.log(JSON.stringify({ ok: true, now: Date.now() }));\n",
+              "timeout": "15"
+            },
+            "description": null,
+            "progressMessage": "Marcando a hora do deploy",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [],
+            "dryRun": null
+          },
+          {
             "execute": "http-sapcp:HttpRequest:1",
             "alias": "Deploy",
             "input": {
@@ -1259,7 +1277,7 @@
                   "semantic": "OR",
                   "cases": [
                     {
-                      "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber) >= (.execution.metadata.startTime - 120000)) | toString)",
+                      "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber) >= ((.DeployClock.output.result | last | toObject | .now) - 120000)) | toString)",
                       "operator": "NOT_EQUALS",
                       "semantic": "OR",
                       "values": [
@@ -1280,7 +1298,7 @@
                       ]
                     },
                     {
-                      "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber) >= (.execution.metadata.startTime - 120000)) | toString)",
+                      "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber) >= ((.DeployClock.output.result | last | toObject | .now) - 120000)) | toString)",
                       "operator": "EQUALS",
                       "semantic": "OR",
                       "values": [
@@ -1355,7 +1373,7 @@
                     "semantic": "OR",
                     "cases": [
                       {
-                        "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber) >= (.execution.metadata.startTime - 120000)) | toString)",
+                        "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber) >= ((.DeployClock.output.result | last | toObject | .now) - 120000)) | toString)",
                         "operator": "EQUALS",
                         "semantic": "OR",
                         "values": [
@@ -1432,7 +1450,7 @@
                       "semantic": "OR",
                       "cases": [
                         {
-                          "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber) >= (.execution.metadata.startTime - 120000)) | toString)",
+                          "expression": "$((((.WaitDeploy.output.body // \"{}\" | toObject | .d // {}) | .DeployedOn // \"/Date(0)/\" | ltrimstr(\"/Date(\") | rtrimstr(\")/\") | toNumber) >= ((.DeployClock.output.result | last | toObject | .now) - 120000)) | toString)",
                           "operator": "EQUALS",
                           "semantic": "OR",
                           "values": [
