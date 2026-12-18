@@ -566,9 +566,10 @@ def cas(handler, method, path, params, body):
         if not str(data.get("id") or "").strip():
             # como o tenant real (17-18/12): sem o "id" do topo do pedido
             return handler.reply(400, {"message": "id: should not be empty.", "timestamp": now_utc().isoformat(), "code": 400})
-        if res.get("type") != "CloudIntegration" or res.get("subType") != "IntegrationPackage":
-            # como o tenant real (17/12): rótulo de tela no type/subType dá este 400
-            return handler.reply(400, {"message": "id: should not be empty.", "timestamp": now_utc().isoformat(), "code": 400})
+        if res.get("type") != c.get("type_label", "CloudIntegration"):
+            # como o tenant real (18/12): o type precisa ser o mesmo rótulo da listagem
+            return handler.reply(400, {"message": "Content type %s not supported." % res.get("type"),
+                                       "timestamp": now_utc().isoformat(), "code": 400})
         if not pkg:
             return cas_error(handler, 422, "UNPROCESSABLE", "Recurso não encontrado: " + str(res.get("resourceID")))
         comps = res.get("components") or []

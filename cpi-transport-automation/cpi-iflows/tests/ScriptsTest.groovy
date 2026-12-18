@@ -108,7 +108,7 @@ check(fields(m).u_cpi_transport_status == "FAILED" && fields(m).u_cpi_message.co
 m = start([u_cpi_transport_status: "PENDING"]); m.setBody(resList("1.0.3-draft")); s2.buildExportRequest(m); check(P(m, "NEXT") == "START_EXPORT", "sufixo -draft não atrapalha a comparação")
 m = start([u_cpi_transport_status: "PENDING"], [CAS_CHECK_VERSION: "false"]); m.setBody(resList("1.0.2")); s2.buildExportRequest(m); check(P(m, "NEXT") == "START_EXPORT", "conferência de versão desligável")
 m = start([u_cpi_transport_status: "PENDING"]); m.setBody(resList("1.0.3").replace('"subType":"IntegrationPackage"', '"subType":"package"')); s2.buildExportRequest(m)
-check(P(m, "NEXT") == "START_EXPORT" && J(B(m)).contentResources[0].subType == "IntegrationPackage", "subType 'package' (rótulo do tenant real) é aceito e vai como IntegrationPackage")
+check(P(m, "NEXT") == "START_EXPORT" && J(B(m)).contentResources[0].subType == "package", "subType 'package' (rótulo do tenant real) é aceito e repassado como veio")
 m = start([u_cpi_transport_status: "PENDING"]); m.setBody(resList("1.0.3").replace('{"id":"IF_A","name":"iFlow A"', '{"id":"8f2797c4b12a496e92d10cbe8c3cfa82","name":"IF_A"')); s2.buildExportRequest(m)
 check(P(m, "NEXT") == "START_EXPORT" && J(B(m)).contentResources[0].components[0].id == "8f2797c4b12a496e92d10cbe8c3cfa82", "componente com id GUID (tenant real) é achado pelo nome e exportado pelo GUID")
 m = start([u_cpi_transport_status: "PENDING", u_cpi_package_id: "PKG_X"]); m.setBody(resList("1.0.3")); s2.buildExportRequest(m); check(fields(m).u_cpi_message.contains("PKG_X"), "pacote inexistente -> FAILED")

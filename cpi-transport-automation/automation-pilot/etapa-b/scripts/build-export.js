@@ -67,13 +67,6 @@ if ((e.CHECK_VERSION || "true") !== "false" && e.VERSION !== "active" && devVers
   fail("O iFlow " + e.ARTIFACT_ID + " está na versão " + comp.version + " em DEV, mas o chamado pede " + e.VERSION +
        ". Salve a versão " + e.VERSION + " em DEV (Save as version) ou abra o chamado com a versão certa.");
 }
-// Rótulo de tela -> valor técnico do esquema do export
-function apiType(t) { return String(t || "CloudIntegration").replace(/\s+/g, ""); }
-function apiSubType(s) {
-  const v = String(s || "").replace(/\s+/g, "");
-  return (!v || v.toLowerCase() === "package") ? "IntegrationPackage" : v;
-}
-
 const body = {
   // Campos que a tela do Content Agent manda e o esquema do api.sap.com não documenta (capturado no F12 em 18/12).
   // Sem o "id" do topo o Content Agent responde 400 "id: should not be empty.". A tela usa um número curto.
@@ -87,11 +80,12 @@ const body = {
   requestor: "Automation Pilot - transporte automatico CPI",   // só letras, espaços, _ e -
   sourceNode: e.SOURCE_NODE,
   description: (e.TICKET + " - " + e.ARTIFACT_ID + " " + e.VERSION).substring(0, 250),
-  // Só os campos do esquema (ContentExportRequest no api.sap.com). type e subType vão no formato técnico:
-  // a listagem do tenant devolve rótulos de tela ("Cloud Integration", "package"), mas o esquema do export
-  // não aceita espaço e usa CloudIntegration / IntegrationPackage.
+  // type e subType exatamente como a listagem devolve ("Cloud Integration", "package"): o tenant real recusa
+  // "CloudIntegration" com 400 "Content type CloudIntegration not supported." A tela manda o mesmo rótulo
+  // também em contentType.
   contentResources: [{
-    resourceID: res.resourceID, name: res.name || res.id, type: apiType(res.type), subType: apiSubType(res.subType),
+    resourceID: res.resourceID, name: res.name || res.id, type: res.type || "Cloud Integration",
+    contentType: res.type || "Cloud Integration", subType: res.subType || "package",
     id: res.id, version: res.version,
     components: [{ id: comp.id, name: comp.name || comp.id, type: comp.type || "iflow", version: comp.version || e.VERSION, isExportable: true }],
   }],

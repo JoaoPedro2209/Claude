@@ -328,14 +328,13 @@ def Message buildExportRequest(Message message) {
         return message
     }
 
-    // Só os campos do esquema (ContentExportRequest). type e subType no formato técnico: a listagem do tenant
-    // devolve rótulos de tela ("Cloud Integration", "package"), e o esquema do export não aceita espaço.
-    String apiType = ((resource.type ?: "CloudIntegration") as String).replaceAll(/\s+/, "")
-    String sub = ((resource.subType ?: "") as String).replaceAll(/\s+/, "")
-    String apiSubType = (!sub || sub.equalsIgnoreCase("package")) ? "IntegrationPackage" : sub
+    // type e subType exatamente como a listagem devolve ("Cloud Integration", "package"): o tenant real recusa
+    // "CloudIntegration" com 400 "Content type CloudIntegration not supported.". A tela manda o rótulo também em contentType.
+    String apiType = (resource.type ?: "Cloud Integration") as String
+    String apiSubType = (resource.subType ?: "package") as String
     Map comp = [id: component.id, name: component.name ?: component.id, type: component.type ?: "iflow",
                 version: component.version ?: wanted, isExportable: true]
-    Map res = [resourceID: resource.resourceID, name: resource.name ?: resource.id, type: apiType,
+    Map res = [resourceID: resource.resourceID, name: resource.name ?: resource.id, type: apiType, contentType: apiType,
                subType: apiSubType, id: resource.id, version: resource.version,
                components: [comp]].findAll { k, v -> v != null && v != "" }
     Map req = [
