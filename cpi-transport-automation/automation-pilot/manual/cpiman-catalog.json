@@ -1450,6 +1450,86 @@
       "tags": {
         "scenario": "cpi-transporte-manual"
       }
+    },
+    {
+      "id": "cpiman-<<<TENANT_ID>>>:CheckCas:1",
+      "name": "CheckCas",
+      "catalog": "cpiman-<<<TENANT_ID>>>",
+      "version": 1,
+      "description": "Diagnóstico: mostra a configuração de transporte (cTMS) que o Content Agent de DEV enxerga. Não altera nada.",
+      "inputKeys": {},
+      "outputKeys": {
+        "transportModes": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Resposta de GET /v1/transportModes"
+        }
+      },
+      "configuration": {
+        "values": [
+          {
+            "alias": "cas",
+            "valueFrom": {
+              "inputReference": "cpiman-<<<TENANT_ID>>>:ManCas:1",
+              "inputKey": null
+            }
+          }
+        ],
+        "output": {
+          "transportModes": "$(.TransportModes.output.body // \"\" | toString)"
+        },
+        "executors": [
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "TransportModes",
+            "input": {
+              "url": "$(.cas.url)/v1/transportModes",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.cas.clientId)",
+              "clientSecret": "$(.cas.clientSecret)",
+              "tokenUrl": "$(.cas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Lendo a configuração de transporte do Content Agent",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "Content Agent recusou /v1/transportModes (HTTP $(.TransportModes.output.status)): $(.TransportModes.output.body // \"\" | toString)",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.TransportModes.output.status)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "200"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          }
+        ],
+        "listeners": []
+      },
+      "tags": {
+        "scenario": "cpi-transporte-manual"
+      }
     }
   ]
 }

@@ -257,9 +257,24 @@ main_cmd = {
         "listeners": []},
     "tags": {"scenario": "cpi-transporte-manual"}}
 
+# Diagnóstico: como o Content Agent de DEV enxerga a conexão com o cTMS (GET /v1/transportModes, scope read)
+check_cmd = {
+    "id": CAT + ":CheckCas:1", "name": "CheckCas", "catalog": CAT, "version": 1,
+    "description": "Diagnóstico: mostra a configuração de transporte (cTMS) que o Content Agent de DEV enxerga. Não altera nada.",
+    "inputKeys": {},
+    "outputKeys": {"transportModes": {"type": "string", "sensitive": False, "description": "Resposta de GET /v1/transportModes"}},
+    "configuration": {
+        "values": [V("cas", "ManCas")],
+        "output": {"transportModes": "$(.TransportModes.output.body // \"\" | toString)"},
+        "executors": [http("TransportModes", "cas", "$(.cas.url)/v1/transportModes",
+                           progress="Lendo a configuração de transporte do Content Agent",
+                           errorMessages=http_error("TransportModes", "Content Agent recusou /v1/transportModes", [200]))],
+        "listeners": []},
+    "tags": {"scenario": "cpi-transporte-manual"}}
+
 catalog = {"id": CAT, "technicalName": TECH, "name": "CPI Transporte Manual",
            "description": "Transporte de um iFlow de DEV para QAS disparado à mão: Content Agent, cTMS (import só da request gerada) e deploy em QAS.",
-           "owner": "<<<TENANT_ID>>>", "inputs": inputs, "commands": [main_cmd]}
+           "owner": "<<<TENANT_ID>>>", "inputs": inputs, "commands": [main_cmd, check_cmd]}
 
 assert len(catalog["technicalName"]) <= 10
 for c in catalog["commands"]:
