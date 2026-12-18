@@ -339,6 +339,14 @@ def Message buildExportRequest(Message message) {
                subType: apiSubType, id: resource.id, version: resource.version,
                components: [comp]].findAll { k, v -> v != null && v != "" }
     Map req = [
+        // Campos que a tela do Content Agent manda e o esquema não documenta (F12, 18/12). Sem o "id" do topo
+        // o Content Agent responde 400 "id: should not be empty.".
+        id              : String.valueOf(100000 + (System.currentTimeMillis() % 900000)),
+        version         : "1.0.0",
+        exportMediaType : "MTAR",
+        transportDestination: "TransportManagementService",
+        isModifiable    : false,
+        mtaDescriptorSpecific: [parameters: [:], resources: []],
         exportMode      : prop(message, "CAS_EXPORT_MODE") ?: "TransportManagementService",
         requestor       : "Transporte automatico CPI",
         sourceNode      : prop(message, "CAS_SOURCE_NODE"),

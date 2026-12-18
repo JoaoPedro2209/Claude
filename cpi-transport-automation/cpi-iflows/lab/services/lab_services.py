@@ -563,6 +563,9 @@ def cas(handler, method, path, params, body):
             return cas_error(handler, 422, "UNPROCESSABLE", "Nó de origem não existe no cTMS: " + str(data.get("sourceNode")))
         res = data["contentResources"][0]
         pkg = next((k for k, p in c["packages"].items() if p["resourceID"] == res.get("resourceID")), None)
+        if not str(data.get("id") or "").strip():
+            # como o tenant real (17-18/12): sem o "id" do topo do pedido
+            return handler.reply(400, {"message": "id: should not be empty.", "timestamp": now_utc().isoformat(), "code": 400})
         if res.get("type") != "CloudIntegration" or res.get("subType") != "IntegrationPackage":
             # como o tenant real (17/12): rótulo de tela no type/subType dá este 400
             return handler.reply(400, {"message": "id: should not be empty.", "timestamp": now_utc().isoformat(), "code": 400})

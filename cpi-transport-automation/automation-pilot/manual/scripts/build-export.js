@@ -75,6 +75,14 @@ function apiSubType(s) {
 }
 
 const body = {
+  // Campos que a tela do Content Agent manda e o esquema do api.sap.com não documenta (capturado no F12 em 18/12).
+  // Sem o "id" do topo o Content Agent responde 400 "id: should not be empty.". A tela usa um número curto.
+  id: String(100000 + (Date.now() % 900000)),
+  version: "1.0.0",
+  exportMediaType: "MTAR",
+  transportDestination: "TransportManagementService",
+  isModifiable: false,
+  mtaDescriptorSpecific: { parameters: {}, resources: [] },
   exportMode: "TransportManagementService",
   requestor: "Automation Pilot - transporte manual CPI",   // só letras, espaços, _ e - (o Content Agent recusa o resto)
   sourceNode: e.SOURCE_NODE,
