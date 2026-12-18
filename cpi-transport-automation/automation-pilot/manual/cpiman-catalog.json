@@ -1463,6 +1463,11 @@
           "type": "string",
           "sensitive": false,
           "description": "Resposta de GET /v1/transportModes"
+        },
+        "activities": {
+          "type": "string",
+          "sensitive": false,
+          "description": "Resposta de GET /v1/activities (exports feitos, inclusive pela tela)"
         }
       },
       "configuration": {
@@ -1476,7 +1481,8 @@
           }
         ],
         "output": {
-          "transportModes": "$(.TransportModes.output.body // \"\" | toString)"
+          "transportModes": "$(.TransportModes.output.body // \"\" | toString)",
+          "activities": "$(.Activities.output.body // \"\" | toString)"
         },
         "executors": [
           {
@@ -1510,6 +1516,51 @@
                       "cases": [
                         {
                           "expression": "$(.TransportModes.output.status)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "200"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "Activities",
+            "input": {
+              "url": "$(.cas.url)/v1/activities",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.cas.clientId)",
+              "clientSecret": "$(.cas.clientSecret)",
+              "tokenUrl": "$(.cas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Lendo as atividades (exports) do Content Agent",
+            "initialDelay": null,
+            "pause": null,
+            "when": null,
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "Content Agent recusou /v1/activities (HTTP $(.Activities.output.status)): $(.Activities.output.body // \"\" | toString)",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.Activities.output.status)",
                           "operator": "NOT_EQUALS",
                           "semantic": "AND",
                           "values": [

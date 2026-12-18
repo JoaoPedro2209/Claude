@@ -262,13 +262,18 @@ check_cmd = {
     "id": CAT + ":CheckCas:1", "name": "CheckCas", "catalog": CAT, "version": 1,
     "description": "Diagnóstico: mostra a configuração de transporte (cTMS) que o Content Agent de DEV enxerga. Não altera nada.",
     "inputKeys": {},
-    "outputKeys": {"transportModes": {"type": "string", "sensitive": False, "description": "Resposta de GET /v1/transportModes"}},
+    "outputKeys": {"transportModes": {"type": "string", "sensitive": False, "description": "Resposta de GET /v1/transportModes"},
+                   "activities": {"type": "string", "sensitive": False, "description": "Resposta de GET /v1/activities (exports feitos, inclusive pela tela)"}},
     "configuration": {
         "values": [V("cas", "ManCas")],
-        "output": {"transportModes": "$(.TransportModes.output.body // \"\" | toString)"},
+        "output": {"transportModes": "$(.TransportModes.output.body // \"\" | toString)",
+                   "activities": "$(.Activities.output.body // \"\" | toString)"},
         "executors": [http("TransportModes", "cas", "$(.cas.url)/v1/transportModes",
                            progress="Lendo a configuração de transporte do Content Agent",
-                           errorMessages=http_error("TransportModes", "Content Agent recusou /v1/transportModes", [200]))],
+                           errorMessages=http_error("TransportModes", "Content Agent recusou /v1/transportModes", [200])),
+                      http("Activities", "cas", "$(.cas.url)/v1/activities",
+                           progress="Lendo as atividades (exports) do Content Agent",
+                           errorMessages=http_error("Activities", "Content Agent recusou /v1/activities", [200]))],
         "listeners": []},
     "tags": {"scenario": "cpi-transporte-manual"}}
 
