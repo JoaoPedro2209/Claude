@@ -257,23 +257,36 @@ main_cmd = {
         "listeners": []},
     "tags": {"scenario": "cpi-transporte-manual"}}
 
+HAS_ACTIVITY = group(cond(case("$(.execution.input.activityId)", "NOT_EQUALS", [""])))
+
 # Diagnóstico: como o Content Agent de DEV enxerga a conexão com o cTMS (GET /v1/transportModes, scope read)
 check_cmd = {
     "id": CAT + ":CheckCas:1", "name": "CheckCas", "catalog": CAT, "version": 1,
     "description": "Diagnóstico: mostra a configuração de transporte (cTMS) que o Content Agent de DEV enxerga. Não altera nada.",
-    "inputKeys": {},
-    "outputKeys": {"transportModes": {"type": "string", "sensitive": False, "description": "Resposta de GET /v1/transportModes"},
+    "inputKeys": {"activityId": input_key("Opcional: activityId de um export (ex.: o feito pela tela) para ler status e configuração",
+                                          required=False, default="")},
+    "outputKeys": {"operation": {"type": "string", "sensitive": False, "description": "GET /v1/operations/{activityId}"},
+                   "operationConfig": {"type": "string", "sensitive": False, "description": "GET /v1/operations/{activityId}/config"},
+                   "transportModes": {"type": "string", "sensitive": False, "description": "Resposta de GET /v1/transportModes"},
                    "activities": {"type": "string", "sensitive": False, "description": "Resposta de GET /v1/activities (exports feitos, inclusive pela tela)"}},
     "configuration": {
         "values": [V("cas", "ManCas")],
-        "output": {"transportModes": "$(.TransportModes.output.body // \"\" | toString)",
+        "output": {"operation": "$(.Operation.output.body // \"\" | toString)",
+                   "operationConfig": "$(.OperationConfig.output.body // \"\" | toString)",
+                   "transportModes": "$(.TransportModes.output.body // \"\" | toString)",
                    "activities": "$(.Activities.output.body // \"\" | toString)"},
         "executors": [http("TransportModes", "cas", "$(.cas.url)/v1/transportModes",
                            progress="Lendo a configuração de transporte do Content Agent",
                            errorMessages=http_error("TransportModes", "Content Agent recusou /v1/transportModes", [200])),
                       http("Activities", "cas", "$(.cas.url)/v1/activities",
                            progress="Lendo as atividades (exports) do Content Agent",
-                           errorMessages=http_error("Activities", "Content Agent recusou /v1/activities", [200]))],
+                           errorMessages=http_error("Activities", "Content Agent recusou /v1/activities", [200])),
+                      http("Operation", "cas", "$(.cas.url)/v1/operations/$(.execution.input.activityId)",
+                           when=HAS_ACTIVITY, progress="Lendo a operação informada",
+                           errorMessages=http_error("Operation", "Content Agent recusou /v1/operations", [200])),
+                      http("OperationConfig", "cas", "$(.cas.url)/v1/operations/$(.execution.input.activityId)/config",
+                           when=HAS_ACTIVITY, progress="Lendo a configuração da operação informada",
+                           errorMessages=http_error("OperationConfig", "Content Agent recusou /v1/operations/config", [200]))],
         "listeners": []},
     "tags": {"scenario": "cpi-transporte-manual"}}
 

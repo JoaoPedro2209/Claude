@@ -1457,8 +1457,26 @@
       "catalog": "cpiman-<<<TENANT_ID>>>",
       "version": 1,
       "description": "Diagnóstico: mostra a configuração de transporte (cTMS) que o Content Agent de DEV enxerga. Não altera nada.",
-      "inputKeys": {},
+      "inputKeys": {
+        "activityId": {
+          "type": "string",
+          "sensitive": false,
+          "required": false,
+          "description": "Opcional: activityId de um export (ex.: o feito pela tela) para ler status e configuração",
+          "defaultValue": ""
+        }
+      },
       "outputKeys": {
+        "operation": {
+          "type": "string",
+          "sensitive": false,
+          "description": "GET /v1/operations/{activityId}"
+        },
+        "operationConfig": {
+          "type": "string",
+          "sensitive": false,
+          "description": "GET /v1/operations/{activityId}/config"
+        },
         "transportModes": {
           "type": "string",
           "sensitive": false,
@@ -1481,6 +1499,8 @@
           }
         ],
         "output": {
+          "operation": "$(.Operation.output.body // \"\" | toString)",
+          "operationConfig": "$(.OperationConfig.output.body // \"\" | toString)",
           "transportModes": "$(.TransportModes.output.body // \"\" | toString)",
           "activities": "$(.Activities.output.body // \"\" | toString)"
         },
@@ -1561,6 +1581,130 @@
                       "cases": [
                         {
                           "expression": "$(.Activities.output.status)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "200"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "Operation",
+            "input": {
+              "url": "$(.cas.url)/v1/operations/$(.execution.input.activityId)",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.cas.clientId)",
+              "clientSecret": "$(.cas.clientSecret)",
+              "tokenUrl": "$(.cas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Lendo a operação informada",
+            "initialDelay": null,
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.activityId)",
+                      "operator": "NOT_EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        ""
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "Content Agent recusou /v1/operations (HTTP $(.Operation.output.status)): $(.Operation.output.body // \"\" | toString)",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.Operation.output.status)",
+                          "operator": "NOT_EQUALS",
+                          "semantic": "AND",
+                          "values": [
+                            "200"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "dryRun": null
+          },
+          {
+            "execute": "http-sapcp:HttpRequest:1",
+            "alias": "OperationConfig",
+            "input": {
+              "url": "$(.cas.url)/v1/operations/$(.execution.input.activityId)/config",
+              "method": "GET",
+              "headers": "{\"Accept\": \"application/json\"}",
+              "clientId": "$(.cas.clientId)",
+              "clientSecret": "$(.cas.clientSecret)",
+              "tokenUrl": "$(.cas.tokenUrl)",
+              "timeout": "60"
+            },
+            "description": null,
+            "progressMessage": "Lendo a configuração da operação informada",
+            "initialDelay": null,
+            "pause": null,
+            "when": {
+              "semantic": "OR",
+              "conditions": [
+                {
+                  "semantic": "OR",
+                  "cases": [
+                    {
+                      "expression": "$(.execution.input.activityId)",
+                      "operator": "NOT_EQUALS",
+                      "semantic": "OR",
+                      "values": [
+                        ""
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "validate": null,
+            "autoRetry": null,
+            "repeat": null,
+            "errorMessages": [
+              {
+                "message": "Content Agent recusou /v1/operations/config (HTTP $(.OperationConfig.output.status)): $(.OperationConfig.output.body // \"\" | toString)",
+                "when": {
+                  "semantic": "OR",
+                  "conditions": [
+                    {
+                      "semantic": "OR",
+                      "cases": [
+                        {
+                          "expression": "$(.OperationConfig.output.status)",
                           "operator": "NOT_EQUALS",
                           "semantic": "AND",
                           "values": [
